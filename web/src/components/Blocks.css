@@ -59,3 +59,17 @@
 .chart-nodata { color: var(--text-muted); }
 .chart-hover { margin-left: auto; color: var(--text-primary); font-variant-numeric: tabular-nums; }
 .chart-link { display: inline-block; margin-top: 6px; font-size: 12px; color: var(--accent); text-decoration: none; }
+
+/* 표 아래 SQL: 틀린 답을 사람이 알아챌 수 있게 실제로 쓴 조건을 보여 준다 */
+.table-sql { margin-top: 8px; font-size: 12px; color: var(--text-secondary); }
+.table-sql summary { cursor: pointer; user-select: none; }
+.table-sql pre {
+  margin-top: 6px;
+  padding: 8px 10px;
+  background: var(--bg-tertiary);
+  border-radius: var(--radius-sm);
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: 'SFMono-Regular', Consolas, monospace;
+  color: var(--text-primary);
+}

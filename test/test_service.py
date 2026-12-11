@@ -176,3 +176,37 @@ async def test_failed_conversation_is_discarded():
     with pytest.raises(IndexError):
         await service.answer("안녕")
     assert len(service.conversations) == 0
+
+
+# ---- 두 번째 모델 호출 아끼기 -------------------------------------------
+
+@pytest.mark.asyncio
+async def test_all_replies_skip_second_llm_call_and_record_history():
+    chart = {"type": "chart"}
+    registry = ToolRegistry([_tool("climate", ToolResult(for_llm={"rooms": ["거실"]}, blocks=[chart], reply="차트예요."))])
+    llm = FakeChatLLM([LLMTurn(calls=[ToolCall(name="climate", args={}, id="c1")])])  # 두 번째 응답이 없다
+    service = AgentService(llm=llm, registry=registry)
+
+    result = await service.answer("거실 추이")
+
+    assert result.answer == "차트예요."
+    assert result.blocks == [chart]
+    assert llm.session.tool_results == []  # 모델을 다시 부르지 않았다
+    [(results, reply)] = llm.session.recorded
+    assert results[0][0].id == "c1" and reply == "차트예요."
+
+
+@pytest.mark.asyncio
+async def test_any_missing_reply_asks_llm():
+    registry = ToolRegistry([
+        _tool("climate", ToolResult(for_llm={}, reply="차트예요.")),
+        _tool("receipt_query", ToolResult(for_llm={"rowCount": 0})),  # 0행: 모델이 다시 봐야 한다
+    ])
+    llm = FakeChatLLM([
+        LLMTurn(calls=[ToolCall(name="climate", args={}), ToolCall(name="receipt_query", args={})]),
+        LLMTurn(text="영수증은 없었어요"),
+    ])
+    result = await AgentService(llm=llm, registry=registry).answer("?")
+
+    assert result.answer == "영수증은 없었어요"
+    assert llm.session.recorded == []

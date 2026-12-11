@@ -91,11 +91,19 @@ class AgentService:
                 return ChatResponse(answer=turn.text, blocks=blocks, used_tools=used_tools)
 
             results = []
+            replies: list[str | None] = []
             for call in turn.calls:
                 result = await self._run_tool(call.name, call.args, ctx)
                 used_tools.append(call.name)
                 blocks.extend(result.blocks)
                 results.append((call, result.for_llm))
+                replies.append(result.reply)
+
+            if all(replies):
+                # 화면 블록으로 답이 끝났다. 모델을 다시 부르지 않고 기록만 남긴다.
+                answer = "\n".join(dict.fromkeys(replies))
+                session.record_tool_results(results, answer)
+                return ChatResponse(answer=answer, blocks=blocks, used_tools=used_tools)
             turn = await session.send_tool_results(results)
 
         conv.pending_calls = list(turn.calls)

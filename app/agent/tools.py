@@ -32,6 +32,10 @@ class ToolContext:
 class ToolResult:
     for_llm: dict[str, Any]
     blocks: list[dict[str, Any]] = field(default_factory=list)
+    # 화면 블록만으로 답이 끝날 때 보여 줄 짧은 문장. 이 턴의 모든 도구가 reply를 주면
+    # 모델을 다시 부르지 않고 이 문장으로 답한다(무료 등급 하루 호출 수를 아낀다).
+    # 실패했거나 결과를 해석해야 하면 None으로 두어 모델이 답하게 한다.
+    reply: str | None = None
 
 
 ToolFn = Callable[[dict[str, Any], ToolContext], Awaitable[ToolResult]]

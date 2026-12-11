@@ -1,7 +1,7 @@
 """채팅 화면 블록. 3단계 화면이 이 형태를 그린다.
 
 - link:  {"type":"link","title","url","description"}
-- table: {"type":"table","title","columns":[...],"rows":[[...]]}
+- table: {"type":"table","title","columns":[...],"rows":[[...]],"sql"?}
 - chart: {"type":"chart","kind":"line","title","unit","series":[{"name","style","points":[{"t","v"}]}],"link"}
          style은 "solid" 또는 "dashed". 점이 없는 구간도 선을 잇는다(사용자 결정).
 """
@@ -14,8 +14,11 @@ def link(title: str, url: str, description: str = "") -> dict[str, Any]:
     return {"type": "link", "title": title, "url": url, "description": description}
 
 
-def table(columns: list[str], rows: list[list[Any]], title: str = "") -> dict[str, Any]:
-    return {"type": "table", "title": title, "columns": columns, "rows": rows}
+def table(columns: list[str], rows: list[list[Any]], title: str = "", sql: str | None = None) -> dict[str, Any]:
+    block = {"type": "table", "title": title, "columns": columns, "rows": rows}
+    if sql:
+        block["sql"] = sql  # 화면이 "어떻게 계산했나요"로 접어서 보여 준다. 틀린 답을 사람이 알아챌 수 있게
+    return block
 
 
 def line_chart(title: str, unit: str, series: list[dict[str, Any]], link_url: str | None = None) -> dict[str, Any]:

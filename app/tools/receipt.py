@@ -53,7 +53,9 @@ def make_receipt_tool(client: AppClient) -> Tool:
             result_blocks.extend(_receipt_blocks(body))
 
         done = len(ctx.attachments) - len(failed)
-        return ToolResult(for_llm={"registered": done, "failed": failed}, blocks=result_blocks)
+        reply = None if failed else (f"영수증 {done}장을 읽었어요. 확인 전 자동 결과예요. "
+                                     "확인 화면에서 고쳐 저장해야 가계부 조회에 들어가요.")
+        return ToolResult(for_llm={"registered": done, "failed": failed}, blocks=result_blocks, reply=reply)
 
     return Tool(
         name="receipt",

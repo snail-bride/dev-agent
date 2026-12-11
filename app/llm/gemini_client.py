@@ -5,12 +5,20 @@
 """
 from __future__ import annotations
 
+import logging
+import time
 from typing import Any
 
 from google import genai
-from google.genai import types
+from google.genai import errors, types
 
-from app.llm.base import LLMTurn, ToolCall, ToolSpec
+from app.llm.base import LLMQuotaExceeded, LLMTurn, LLMUnavailable, ToolCall, ToolSpec
+
+logger = logging.getLogger(__name__)
+
+# 429를 받은 모델은 이 시간 동안 건너뛴다. 무료 등급 하루 한도는 미국 서부 자정에 풀리지만,
+# 분당 한도일 수도 있어 짧게 잡고 다시 시도해 본다.
+EXHAUSTED_COOLDOWN_SEC = 10 * 60
 
 
 def _to_declarations(tools: list[ToolSpec]) -> list[types.Tool]:
@@ -35,20 +43,36 @@ def _to_turn(response: types.GenerateContentResponse) -> LLMTurn:
     return LLMTurn(text=text, calls=calls)
 
 
+class ModelPool:
+    """무료 등급 한도는 모델마다 따로다. 한도가 찬 모델은 잠시 빼고 다음 모델을 쓴다. 세션끼리 공유한다."""
+
+    def __init__(self, models: list[str], clock=time.monotonic):
+        self.models = models
+        self._clock = clock
+        self._exhausted_until: dict[str, float] = {}
+
+    def available(self) -> list[str]:
+        now = self._clock()
+        return [m for m in self.models if self._exhausted_until.get(m, 0) <= now]
+
+    def mark_exhausted(self, model: str) -> None:
+        self._exhausted_until[model] = self._clock() + EXHAUSTED_COOLDOWN_SEC
+
+
+def _is_quota_error(e: Exception) -> bool:
+    return isinstance(e, errors.ClientError) and getattr(e, "code", None) == 429
+
+
 class GeminiSession:
-    def __init__(self, client: genai.Client, model: str, config: types.GenerateContentConfig):
+    def __init__(self, client: genai.Client, pool: ModelPool, config: types.GenerateContentConfig):
         self._client = client
-        self._model = model
+        self._pool = pool
         self._config = config
         self._history: list[types.Content] = []
 
     async def _generate(self) -> LLMTurn:
         try:
-            response = await self._client.aio.models.generate_content(
-                model=self._model,
-                contents=self._history,
-                config=self._config,
-            )
+            response = await self._call_with_fallback()
         except Exception:
             # 실패한 요청의 입력을 기록에서 빼야 다음 메시지가 같은 대화에서 정상으로 이어진다
             self._history.pop()
@@ -58,6 +82,32 @@ class GeminiSession:
             # 모델 응답을 그대로 기록한다. Gemini 3은 thought signature가 빠지면 다음 요청을 거절한다.
             self._history.append(candidates[0].content)
         return _to_turn(response)
+
+    async def _call_with_fallback(self) -> types.GenerateContentResponse:
+        # 대화 도중 모델이 바뀌면 이전 모델의 thought signature는 새 모델이 무시할 수 있다.
+        # 그래도 막히는 것보다 낫다고 보고 넘긴다.
+        candidates = self._pool.available()
+        if not candidates:
+            raise LLMQuotaExceeded("오늘 무료 사용량을 다 썼어요. 한국 시각 오후 5시쯤 다시 쓸 수 있어요.")
+        for model in candidates:
+            try:
+                return await self._client.aio.models.generate_content(
+                    model=model, contents=self._history, config=self._config)
+            except errors.APIError as e:
+                if _is_quota_error(e):
+                    logger.warning("gemini quota exceeded for %s, trying next model", model)
+                    self._pool.mark_exhausted(model)
+                    continue
+                logger.warning("gemini error on %s: %s %s", model, getattr(e, "code", "?"), getattr(e, "status", ""))
+                raise LLMUnavailable("AI 응답을 받지 못했어요. 잠시 뒤 다시 해 주세요.") from e
+        raise LLMQuotaExceeded("오늘 무료 사용량을 다 썼어요. 한국 시각 오후 5시쯤 다시 쓸 수 있어요.")
+
+    def record_tool_results(self, results: list[tuple[ToolCall, dict[str, Any]]], reply: str) -> None:
+        self._history.append(types.Content(role="user", parts=[
+            types.Part.from_function_response(name=call.name, response=payload, id=call.id)
+            for call, payload in results
+        ]))
+        self._history.append(types.Content(role="model", parts=[types.Part.from_text(text=reply)]))
 
     async def send_user(self, text: str) -> LLMTurn:
         self._history.append(types.Content(role="user", parts=[types.Part.from_text(text=text)]))
@@ -73,10 +123,12 @@ class GeminiSession:
 
 
 class GeminiChat:
-    def __init__(self, api_key: str, model: str, timeout_ms: int = 60_000):
-        # 제한이 없으면 무료 등급이 혼잡할 때 요청이 몇 분씩 매달린다
-        self._client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=timeout_ms))
-        self._model = model
+    def __init__(self, api_key: str, models: list[str], timeout_ms: int = 60_000):
+        # 제한이 없으면 무료 등급이 혼잡할 때 요청이 몇 분씩 매달린다.
+        # SDK 자체 재시도는 끈다: 429를 몇 분씩 다시 두드리는 대신 바로 다음 모델로 넘긴다.
+        self._client = genai.Client(api_key=api_key, http_options=types.HttpOptions(
+            timeout=timeout_ms, retry_options=types.HttpRetryOptions(attempts=1)))
+        self._pool = ModelPool(models)
 
     def start(self, system: str, tools: list[ToolSpec]) -> GeminiSession:
         config = types.GenerateContentConfig(
@@ -84,4 +136,4 @@ class GeminiChat:
             tools=_to_declarations(tools),
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
         )
-        return GeminiSession(self._client, self._model, config)
+        return GeminiSession(self._client, self._pool, config)

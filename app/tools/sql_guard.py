@@ -1,5 +1,6 @@
 """receipt_query SQL 검사기. docs/vision-agent-plan.md "SQL 안전장치".
 
+함수는 허용 목록 방식이다(ALLOWED_FUNCTION_NODES).
 진짜 방어선은 DB다: 읽기 전용 role(receipts_ro), 뷰 두 개만 GRANT, set_config의 PUBLIC 실행 권한 회수,
 security_barrier 뷰. 이 검사기는 그 앞에 한 겹 더 두는 장치이고, 모델에 고칠 이유를 알려 주는 역할도 한다.
 """
@@ -10,9 +11,23 @@ from sqlglot import exp
 
 ALLOWED_VIEWS = {"my_receipts", "my_receipt_items"}
 
-# 세션 변수(app.email)를 바꾸거나 서버 설정, 파일, 다른 DB에 닿는 함수들
-FORBIDDEN_FUNCTIONS = {"set_config", "pg_sleep", "dblink", "query_to_xml", "pg_read_file", "pg_ls_dir"}
-FORBIDDEN_FUNCTION_PREFIXES = ("pg_", "lo_", "dblink")
+# 허용 목록(2026-12-11): 영수증 집계에 필요한 함수만 연다. 목록에 없는 함수는 모두 막는다.
+# sqlglot은 함수 이름을 자기 표준 이름으로 바꾸므로(date_trunc → TimestampTrunc) 이름이 아니라 노드 클래스로 고른다.
+# sqlglot이 모르는 함수(exp.Anonymous: version(), pg_sleep(), current_setting() 등)는 언제나 막힌다.
+ALLOWED_FUNCTION_NODES = {
+    # 집계
+    "Count", "Sum", "Avg", "Min", "Max", "GroupConcat", "PercentileCont", "PercentileDisc",
+    # 창 함수
+    "RowNumber", "Rank", "DenseRank",
+    # 수
+    "Round", "Abs", "Ceil", "Floor", "Greatest", "Least",
+    # 문자열
+    "Lower", "Upper", "Length", "Trim", "Concat", "Substring", "Replace", "Left", "Right",
+    # NULL, 조건, 형 변환
+    "Coalesce", "Nullif", "Case", "If", "Cast", "TryCast",
+    # 날짜
+    "CurrentDate", "CurrentTimestamp", "Extract", "TimestampTrunc", "DateTrunc", "TimeToStr", "DateFromParts",
+}
 # 문자열 안에 숨겨도 막는다(예: EXECUTE 'select set_config(...)' 같은 우회). 오탐보다 안전을 택한다.
 FORBIDDEN_WORDS = ("set_config", "pg_settings")
 
@@ -57,8 +72,10 @@ def check_select(sql: str) -> str:
             raise UnsafeSQL(f"조회할 수 있는 것은 {', '.join(sorted(ALLOWED_VIEWS))}뿐이에요: {table.name}")
 
     for func in tree.find_all(exp.Func):
-        name = _function_name(func)
-        if name in FORBIDDEN_FUNCTIONS or name.startswith(FORBIDDEN_FUNCTION_PREFIXES):
-            raise UnsafeSQL(f"{name} 함수는 쓸 수 없어요")
+        if isinstance(func, exp.Connector):
+            continue  # sqlglot은 AND/OR도 Func로 둔다. 함수가 아니라 연산자다
+        if type(func).__name__ not in ALLOWED_FUNCTION_NODES:
+            raise UnsafeSQL(f"{_function_name(func)} 함수는 쓸 수 없어요. 집계(sum, count, avg 등), "
+                            f"날짜(date_trunc, extract), 문자열 함수만 쓸 수 있어요")
 
     return sql.strip().rstrip(";").strip()

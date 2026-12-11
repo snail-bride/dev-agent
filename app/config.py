@@ -7,7 +7,9 @@ class Settings(BaseSettings):
     # LLM
     llm_backend: str = "gemini"  # 지금은 gemini만. bedrock function calling은 아직 없다
     google_api_key: str | None = None  # AI Studio 무료 등급 키
-    gemini_model: str = "gemini-3.5-flash"  # 2026-12-11 무료 등급 키로 확인. 3.8-flash는 504와 2분 넘는 지연이 났다
+    # 쉼표로 구분한 모델 목록. 앞에서부터 쓰고, 한도(429)가 찬 모델은 건너뛴다.
+    # 무료 등급은 모델마다 하루 약 20회라 여러 개를 이어 쓴다. 3.8-flash는 504와 2분 넘는 지연이 나서 뺐다.
+    gemini_models: str = "gemini-3.5-flash,gemini-3.1-flash-lite,gemini-2.5-flash,gemini-2.5-flash-lite"
     gemini_timeout_ms: int = 60_000
 
     # Bedrock — 코드 검색 도구(1단계에서 꺼 둠)를 다시 켤 때만 필요하다

@@ -82,7 +82,9 @@ def make_receipt_query_tool(runner: QueryRunner) -> Tool:
         title = "영수증 조회 결과" + (f"(앞 {MAX_ROWS}행만)" if truncated else "")
         return ToolResult(
             for_llm={"rowCount": len(rows), "columns": columns, "truncated": truncated},
-            blocks=[blocks.table(columns, rows, title=title)],
+            blocks=[blocks.table(columns, rows, title=title, sql=select)],
+            # 0행이면 조건이 틀렸을 수 있어 모델이 다시 보게 둔다
+            reply=f"조회 결과 {len(rows)}행이에요. 표 아래 '어떻게 계산했나요'에서 쓴 조건을 확인할 수 있어요." if rows else None,
         )
 
     return Tool(

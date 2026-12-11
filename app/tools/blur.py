@@ -44,6 +44,7 @@ def make_blur_tool(client: AppClient) -> Tool:
         return ToolResult(
             for_llm={"created": True, "accepted": len(body.get("files") or []), "rejected": len(rejected)},
             blocks=result_blocks,
+            reply=None if rejected else "얼굴 가리기 작업을 만들었어요. 확인 화면에서 확인하고 받아 가세요.",
         )
 
     return Tool(

@@ -56,7 +56,11 @@ def _series_result(body: dict) -> ToolResult:
         return blocks.line_chart(title, unit, lines, url)
 
     empty = [s.get("name") for s in sensors if not s.get("points")]
+    reply = "온습도 추이를 차트로 보여 드릴게요."
+    if empty:
+        reply += f" {', '.join(empty)}은(는) 이 기간에 값이 없어요."
     return ToolResult(
+        reply=reply,
         for_llm={
             "from": body.get("from"), "to": body.get("to"), "bucket": body.get("bucket"),
             "rooms": [s.get("name") for s in sensors],

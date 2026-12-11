@@ -32,10 +32,26 @@ class ToolSpec:
     parameters: dict[str, Any]
 
 
+class LLMQuotaExceeded(Exception):
+    """쓸 수 있는 모든 모델의 사용량 한도가 찼다. message는 사용자에게 보여도 되는 한국어다."""
+
+
+class LLMUnavailable(Exception):
+    """모델이 응답하지 않거나 요청을 거절했다. message는 사용자에게 보여도 되는 한국어다."""
+
+
 class ChatSession(Protocol):
     async def send_user(self, text: str) -> LLMTurn: ...
 
     async def send_tool_results(self, results: list[tuple[ToolCall, dict[str, Any]]]) -> LLMTurn: ...
+
+    def record_tool_results(self, results: list[tuple[ToolCall, dict[str, Any]]], reply: str) -> None:
+        """모델을 부르지 않고 도구 결과와 우리가 정한 답을 대화 기록에만 남긴다.
+
+        화면 블록만으로 답이 끝나는 도구(차트, 표, 링크)에서 두 번째 모델 호출을 아끼려고 쓴다.
+        기록에는 남겨야 다음 메시지에서 모델이 앞의 흐름을 안다.
+        """
+        ...
 
 
 class ChatLLM(Protocol):

@@ -36,3 +36,29 @@ def test_allows_selects_on_views(sql):
 def test_rejects_unsafe(sql, reason):
     with pytest.raises(UnsafeSQL, match=reason):
         check_select(sql)
+
+
+@pytest.mark.parametrize("sql", [
+    "SELECT date_trunc('month', date) AS m, sum(total), round(avg(total)) FROM my_receipts GROUP BY 1 ORDER BY 1",
+    "SELECT extract(year FROM date), count(DISTINCT store) FROM my_receipts GROUP BY 1",
+    "SELECT store, rank() OVER (ORDER BY sum(total) DESC) FROM my_receipts GROUP BY store",
+    "SELECT coalesce(store, '?'), CASE WHEN total > 10000 THEN '큼' ELSE '작음' END FROM my_receipts",
+    "SELECT * FROM my_receipts WHERE date >= current_date - 7",
+    "SELECT * FROM my_receipts WHERE date >= date_trunc('month', current_date) AND lower(store) LIKE '%cu%'",
+])
+def test_allowlist_accepts_everyday_aggregations(sql):
+    check_select(sql)
+
+
+@pytest.mark.parametrize("sql, name", [
+    ("SELECT version()", "current_version"),
+    ("SELECT md5(store) FROM my_receipts", "md5"),
+    ("SELECT inet_server_addr()", "inet_server_addr"),
+    ("SELECT current_setting('app.email')", "current_setting"),
+    ("SELECT current_user", "current_user"),
+    ("SELECT * FROM generate_series(1, 100000000)", "뿐이에요"),  # FROM 자리라 뷰 검사에서 먼저 막힌다
+    ("SELECT generate_series(1, 100000000)", "generate_series"),
+])
+def test_allowlist_rejects_everything_else(sql, name):
+    with pytest.raises(UnsafeSQL, match=name):
+        check_select(sql)

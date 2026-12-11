@@ -142,6 +142,7 @@ class FakeSession:
         self.turns = list(turns)
         self.user_messages = []
         self.tool_results = []
+        self.recorded = []
 
     async def send_user(self, text):
         self.user_messages.append(text)
@@ -150,6 +151,9 @@ class FakeSession:
     async def send_tool_results(self, results):
         self.tool_results.append(results)
         return self.turns.pop(0)
+
+    def record_tool_results(self, results, reply):
+        self.recorded.append((results, reply))
 
 
 class FakeChatLLM:

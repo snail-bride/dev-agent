@@ -28,6 +28,6 @@ def create_chat_llm() -> ChatLLM:
         from app.llm.gemini_client import GeminiChat
         if not settings.google_api_key:
             raise RuntimeError("GOOGLE_API_KEY가 없어요. .env나 Secret에 넣어 주세요.")
-        return GeminiChat(api_key=settings.google_api_key, model=settings.gemini_model,
-                          timeout_ms=settings.gemini_timeout_ms)
+        models = [m.strip() for m in settings.gemini_models.split(",") if m.strip()]
+        return GeminiChat(api_key=settings.google_api_key, models=models, timeout_ms=settings.gemini_timeout_ms)
     raise ValueError(f"지원하지 않는 LLM_BACKEND: {settings.llm_backend}")

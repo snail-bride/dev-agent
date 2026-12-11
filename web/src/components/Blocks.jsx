@@ -39,6 +39,12 @@ function Table({ block }) {
           </tbody>
         </table>
       </div>
+      {block.sql && (
+        <details className="table-sql">
+          <summary>어떻게 계산했나요</summary>
+          <pre>{block.sql}</pre>
+        </details>
+      )}
     </div>
   )
 }
