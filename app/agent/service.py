@@ -83,12 +83,11 @@ class AgentService:
             # 성공했을 때만 저장한다. 실패하면 저장된 기록은 실패 전 그대로라 다음 메시지가 정상으로 이어진다.
             conv.stored.llm_state = conv.session.export_state()
             conv.stored.pending_calls = [{"name": c.name, "args": c.args, "id": c.id} for c in conv.pending_calls]
+            agent_msg = ChatMessage("agent", response.answer, blocks=response.blocks, used_tools=response.used_tools)
             await self.conversations.save_turn(
-                conv.stored,
-                ChatMessage("user", question, image_count=len(ctx.attachments)),
-                ChatMessage("agent", response.answer, blocks=response.blocks, used_tools=response.used_tools),
-            )
+                conv.stored, ChatMessage("user", question, image_count=len(ctx.attachments)), agent_msg)
         response.conversation_id = conv.stored.id
+        response.message_id = agent_msg.id
         return response
 
     async def _open(self, conversation_id: str | None, owner: str, question: str) -> Conversation:

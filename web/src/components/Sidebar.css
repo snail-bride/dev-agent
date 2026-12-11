@@ -51,6 +51,33 @@
 .conversation-item:hover .conversation-delete { visibility: visible; }
 .conversation-delete:hover { color: var(--red); }
 
+/* 공유한 링크 */
+.share-list {
+  max-height: 35%;
+  overflow-y: auto;
+  display: flex; flex-direction: column; gap: 2px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-color);
+}
+.share-list-title { color: var(--text-muted); font-size: 11px; padding: 0 4px 4px; }
+.share-item {
+  display: flex; align-items: center; gap: 6px;
+  padding: 6px 8px 6px 10px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+}
+.share-item:hover { background: var(--bg-tertiary); }
+.share-item a { color: var(--text-secondary); text-decoration: none; }
+.share-item a:hover { color: var(--text-primary); }
+.share-revoke {
+  background: none; border: none;
+  color: var(--text-muted);
+  font-size: 11px; font-family: inherit;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.share-revoke:hover { color: var(--red); }
+
 .sidebar-backdrop { display: none; }
 
 /* 좁은 화면(휴대폰): 사이드바를 서랍처럼 연다 */
