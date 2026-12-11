@@ -202,7 +202,10 @@ blur-util 쪽 구현은 PR https://github.com/snail-bride/blur-util/pull/3 로 �
 - 에러 본문: `{"detail": "<한국어, 사용자에게 그대로 보여도 됨>"}`. 전부 거절되면 `rejected`도 함께 온다. 일부만 거절되면 201에 `rejected`가 담긴다.
 - 상태 코드: 400(형식, X-Agent-User 문제), 401, 404, 413(크기), 415(형식), 422(영상 길이, 손상), 507(서버 공간)
 
-**채팅 응답 원칙**: reviewUrl을 링크 카드로 보여 주고 "자동 검출까지 했어요. 확인 화면에서 확인하고 받아 가세요"라고 안내한다. 검출 개수는 보여 줘도 된다.
+**채팅 응답 원칙 (2026-12-11 바뀜, 사용자 요청)**: 사진은 검출이 끝날 때까지 폴링하고(1.5초 간격, 최대 90초), 모자이크 미리보기를 채팅에 바로 보여 준다. 확인 화면은 "편집하기" 링크로만 간다. 동영상은 링크로 둔다.
+- 미리보기 API: `GET /api/agent/jobs/{jobId}/files/{fileId}/preview` (blur-util PR #6). image/jpeg, 긴 변 1600px. 404는 없음·남의 것·만료, 409는 검출 전.
+- dev-agent는 `GET /blur/jobs/{jobId}/files/{fileId}/preview`로 받아 로그인한 본인에게만 내보낸다. 저장하지 않고 `Cache-Control: no-store`. `X-Review-Status` 헤더로 화면이 "자동 모자이크(확인 전)"/"확인됨"을 표시한다.
+- 작업은 마지막 활동 24시간 뒤 지워진다. 그 뒤 기록의 사진은 "만료됐어요"로 보인다.
 
 ## 인프라 현황 (gitops 세션, 2026-12-10, 배포됨: gitops main 6b4333e)
 

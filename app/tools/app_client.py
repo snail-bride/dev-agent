@@ -40,14 +40,18 @@ class AppClient:
         self._base_url = base_url.rstrip("/")
         self.app_name = app_name
 
-    async def request(self, method: str, path: str, *, user_email: str | None = None, **kwargs) -> Any:
+    async def raw(self, method: str, path: str, *, user_email: str | None = None, **kwargs) -> httpx.Response:
+        """상태 코드를 그대로 돌려준다. 이미지처럼 JSON이 아닌 응답이나 상태별로 다르게 처리할 때 쓴다."""
         headers = {"Authorization": f"Bearer {await self._tokens.token()}"}
         if user_email:
             headers["X-Agent-User"] = user_email
         try:
-            response = await self._http.request(method, self._base_url + path, headers=headers, **kwargs)
+            return await self._http.request(method, self._base_url + path, headers=headers, **kwargs)
         except httpx.HTTPError as e:
             raise AppError(None, f"{self.app_name}에 연결하지 못했어요") from e
+
+    async def request(self, method: str, path: str, *, user_email: str | None = None, **kwargs) -> Any:
+        response = await self.raw(method, path, user_email=user_email, **kwargs)
         if response.status_code >= 400:
             raise AppError(response.status_code, _detail(response))
         return response.json()

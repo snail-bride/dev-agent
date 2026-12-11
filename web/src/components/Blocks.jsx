@@ -1,3 +1,4 @@
+import ImageBlock from './ImageBlock'
 import LineChart from './LineChart'
 import './Blocks.css'
 
@@ -57,6 +58,7 @@ export default function Blocks({ blocks }) {
         if (b.type === 'link') return <LinkCard key={i} block={b} />
         if (b.type === 'table') return <Table key={i} block={b} />
         if (b.type === 'chart') return <LineChart key={i} block={b} />
+        if (b.type === 'image') return <ImageBlock key={i} block={b} />
         return null // 모르는 블록은 건너뛴다(서버가 먼저 배포돼도 화면이 깨지지 않게)
       })}
     </div>

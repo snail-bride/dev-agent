@@ -34,7 +34,12 @@ class FakeApps:
             return httpx.Response(200, json={"access_token": f"tok{self.token_calls}",
                                              "expires_in": self.token_expires_in})
         self.requests.append(request)
-        status, body = self.routes[(request.method, request.url.path)]
+        route = self.routes[(request.method, request.url.path)]
+        if isinstance(route, list):  # 순서대로 다른 응답(폴링). 마지막 것은 계속 돌려준다
+            route = route.pop(0) if len(route) > 1 else route[0]
+        status, body = route
+        if isinstance(body, bytes):
+            return httpx.Response(status, content=body, headers={"content-type": "image/jpeg"})
         return httpx.Response(status, json=body)
 
 
@@ -65,28 +70,78 @@ async def test_token_is_cached_until_near_expiry():
 
 # ---- blur ----------------------------------------------------------------
 
+CREATED = (201, {"jobId": "j1", "reviewUrl": "https://blur/jobs/j1",
+                 "files": [{"id": "f1", "name": "a.jpg", "kind": "photo", "status": "queued"}], "rejected": []})
+
+
+def _job(*files):
+    return (200, {"jobId": "j1", "reviewUrl": "https://blur/jobs/j1", "status": "processing", "files": list(files)})
+
+
+def _no_sleep():
+    slept = []
+
+    async def sleep(sec):
+        slept.append(sec)
+    return sleep, slept
+
+
 @pytest.mark.asyncio
-async def test_blur_creates_job_and_returns_review_link():
-    apps = FakeApps({("POST", "/api/agent/jobs"): (201, {
-        "jobId": "j1", "reviewUrl": "https://blur/jobs/j1",
-        "files": [{"id": "f1", "name": "a.jpg"}], "rejected": [],
-    })})
-    tool = make_blur_tool(_client(apps))
+async def test_blur_waits_for_detection_then_shows_preview_image():
+    apps = FakeApps({
+        ("POST", "/api/agent/jobs"): CREATED,
+        ("GET", "/api/agent/jobs/j1"): [
+            _job({"id": "f1", "name": "a.jpg", "kind": "photo", "status": "queued"}),
+            _job({"id": "f1", "name": "a.jpg", "kind": "photo", "status": "detecting"}),
+            _job({"id": "f1", "name": "a.jpg", "kind": "photo", "status": "needs_review", "detections": 2}),
+        ],
+    })
+    sleep, slept = _no_sleep()
+    result = await make_blur_tool(_client(apps), sleep=sleep).run({}, ToolContext(user_email=USER, attachments=[PHOTO]))
 
-    result = await tool.run({}, ToolContext(user_email=USER, attachments=[PHOTO]))
+    post = apps.requests[0]
+    assert post.headers["X-Agent-User"] == USER and post.headers["Authorization"] == "Bearer tok1"
+    assert b'name="file"; filename="a.jpg"' in post.content
+    assert len(slept) == 2  # queued, detecting 뒤에 기다렸다
+    assert result.blocks == [{"type": "image", "src": "/blur/jobs/j1/files/f1/preview", "caption": "a.jpg",
+                              "link": "https://blur/jobs/j1", "linkLabel": "편집하기"}]
+    assert result.reply.startswith("모자이크했어요")
+    assert result.for_llm == {"created": True, "accepted": 1, "rejected": 0, "ready": True}
 
-    req = apps.requests[0]
-    assert req.headers["X-Agent-User"] == USER
-    assert req.headers["Authorization"] == "Bearer tok1"
-    assert b'name="file"; filename="a.jpg"' in req.content
-    assert result.blocks[0] == {"type": "link", "title": "모자이크 확인 화면", "url": "https://blur/jobs/j1",
-                                "description": "자동 검출까지 했어요. 확인 화면에서 확인하고 받아 가세요."}
-    assert result.for_llm == {"created": True, "accepted": 1, "rejected": 0}
+
+@pytest.mark.asyncio
+async def test_blur_timeout_falls_back_to_link():
+    apps = FakeApps({("POST", "/api/agent/jobs"): CREATED,
+                     ("GET", "/api/agent/jobs/j1"): [_job({"id": "f1", "kind": "photo", "status": "queued"})]})
+    now = [0.0]
+
+    async def sleep(sec):
+        now[0] += sec
+    result = await make_blur_tool(_client(apps), sleep=sleep, clock=lambda: now[0]).run(
+        {}, ToolContext(user_email=USER, attachments=[PHOTO]))
+
+    assert result.blocks[0]["type"] == "link" and "아직 처리 중" in result.blocks[0]["description"]
+    assert result.for_llm["ready"] is False
+
+
+@pytest.mark.asyncio
+async def test_blur_video_and_failed_photo_get_link_and_note():
+    apps = FakeApps({("POST", "/api/agent/jobs"): CREATED, ("GET", "/api/agent/jobs/j1"): [_job(
+        {"id": "f1", "name": "a.jpg", "kind": "photo", "status": "needs_review"},
+        {"id": "f2", "name": "b.jpg", "kind": "photo", "status": "failed"},
+        {"id": "v1", "name": "c.mp4", "kind": "video", "status": "queued"},  # 동영상은 기다리지 않는다
+    )]})
+    sleep, slept = _no_sleep()
+    result = await make_blur_tool(_client(apps), sleep=sleep).run({}, ToolContext(user_email=USER, attachments=[PHOTO]))
+
+    assert slept == []
+    assert [b["type"] for b in result.blocks] == ["image", "link"]
+    assert "1장은 처리하지 못했어요" in result.reply and "동영상" in result.reply
 
 
 @pytest.mark.asyncio
 async def test_blur_names_file_without_extension_from_mime():
-    apps = FakeApps({("POST", "/api/agent/jobs"): (201, {"reviewUrl": "u", "files": [], "rejected": []})})
+    apps = FakeApps({("POST", "/api/agent/jobs"): CREATED, ("GET", "/api/agent/jobs/j1"): [_job()]})
     noname = Attachment(filename="blob", content_type="image/png", data=b"\x89PNG")
 
     await make_blur_tool(_client(apps)).run({}, ToolContext(user_email=USER, attachments=[noname]))

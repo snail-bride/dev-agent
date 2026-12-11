@@ -1,13 +1,16 @@
 from dataclasses import asdict
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, UploadFile
+from fastapi.responses import Response
 
 from app.agent import commands
 from app.agent.dto import ChatResponse
 from app.agent.service import AgentService
 from app.agent.tools import Attachment, ToolContext
 from app.config import settings
+from app.tools.app_client import AppError
+from app.tools.blur import SAFE_ID
 from app.deps import get_agent_service
 
 router = APIRouter()
@@ -86,3 +89,45 @@ async def delete_conversation(
 ) -> None:
     if not await service.conversations.delete(conversation_id, _owner(x_forwarded_email)):
         raise HTTPException(status_code=404, detail="대화를 찾을 수 없어요")
+
+
+
+# ---- 모자이크 미리보기 ----------------------------------------------------------
+# blur-util의 미리보기를 서버에서 받아 로그인한 본인에게만 내보낸다. 저장하지 않고 캐시도 막는다.
+# blur는 X-Agent-User(본인 email)로 소유를 확인하므로 남의 작업은 404다.
+
+@router.get("/blur/jobs/{job_id}/files/{file_id}/preview", summary="모자이크 미리보기(본인 것만)")
+async def blur_preview(
+        job_id: str,
+        file_id: str,
+        request: Request,
+        x_forwarded_email: Annotated[str | None, Header()] = None,
+) -> Response:
+    client = getattr(request.app.state, "blur_client", None)
+    if client is None or not x_forwarded_email:
+        raise HTTPException(status_code=404, detail="미리보기를 볼 수 없어요")
+    if not (SAFE_ID.match(job_id) and SAFE_ID.match(file_id)):
+        raise HTTPException(status_code=404, detail="미리보기를 볼 수 없어요")
+
+    try:
+        job = await client.raw("GET", f"/api/agent/jobs/{job_id}", user_email=x_forwarded_email)
+        if job.status_code == 404:
+            raise HTTPException(status_code=404, detail="만료됐어요. 24시간이 지나면 작업이 지워져요")
+        status = next((f.get("status") for f in (job.json().get("files") or []) if str(f.get("id")) == file_id), None)
+        preview = await client.raw("GET", f"/api/agent/jobs/{job_id}/files/{file_id}/preview",
+                                   user_email=x_forwarded_email)
+    except AppError as e:
+        raise HTTPException(status_code=503, detail=e.message) from e
+
+    if preview.status_code == 404:
+        raise HTTPException(status_code=404, detail="만료됐어요. 24시간이 지나면 작업이 지워져요")
+    if preview.status_code == 409:
+        raise HTTPException(status_code=409, detail="아직 처리 중이에요")
+    if preview.status_code != 200:
+        raise HTTPException(status_code=503, detail="미리보기를 받지 못했어요")
+    return Response(
+        content=preview.content,
+        media_type=preview.headers.get("content-type", "image/jpeg"),
+        # 상태에 따라 화면이 "자동 모자이크(확인 전)" 또는 "확인됨"을 표시한다
+        headers={"Cache-Control": "no-store", "X-Review-Status": status or "unknown"},
+    )

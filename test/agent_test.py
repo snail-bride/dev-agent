@@ -50,3 +50,57 @@ def test_conversation_api_is_scoped_to_owner(client):
 
     assert client.delete(f"/conversations/{conv_id}", headers=me).status_code == 204
     assert client.get("/conversations", headers=me).json() == []
+
+
+def _blur_client(routes):
+    import httpx
+    from app.tools.app_client import AppClient
+    from app.tools.service_token import ServiceTokenProvider
+    seen = []
+
+    def handler(request):
+        if request.url.path.endswith("/token"):
+            return httpx.Response(200, json={"access_token": "t", "expires_in": 300})
+        seen.append(request)
+        status, body = routes[request.url.path]
+        if isinstance(body, bytes):
+            return httpx.Response(status, content=body, headers={"content-type": "image/jpeg"})
+        return httpx.Response(status, json=body)
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    return AppClient(http, ServiceTokenProvider(http, "https://kc/token", "a", "s"), "http://blur", "blur"), seen
+
+
+def test_blur_preview_streams_image_to_owner_without_cache(client):
+    from app.main import app
+    blur, seen = _blur_client({
+        "/api/agent/jobs/j1": (200, {"files": [{"id": "f1", "status": "reviewed"}]}),
+        "/api/agent/jobs/j1/files/f1/preview": (200, b"\xff\xd8jpeg"),
+    })
+    app.state.blur_client = blur
+    try:
+        res = client.get("/blur/jobs/j1/files/f1/preview", headers={"X-Forwarded-Email": "me@x"})
+        assert res.status_code == 200 and res.content == b"\xff\xd8jpeg"
+        assert res.headers["cache-control"] == "no-store"
+        assert res.headers["x-review-status"] == "reviewed"
+        assert all(r.headers["X-Agent-User"] == "me@x" for r in seen)  # blur가 본인 것인지 확인한다
+
+        assert client.get("/blur/jobs/j1/files/f1/preview").status_code == 404  # 로그인 정보 없음
+        assert client.get("/blur/jobs/..%2Fx/files/f1/preview", headers={"X-Forwarded-Email": "me@x"}).status_code == 404
+    finally:
+        app.state.blur_client = None
+
+
+def test_blur_preview_expired_and_pending(client):
+    from app.main import app
+    blur, _ = _blur_client({"/api/agent/jobs/gone": (404, {"detail": "없음"}),
+                            "/api/agent/jobs/j2": (200, {"files": [{"id": "f1", "status": "detecting"}]}),
+                            "/api/agent/jobs/j2/files/f1/preview": (409, {"detail": "검출 전"})})
+    app.state.blur_client = blur
+    try:
+        me = {"X-Forwarded-Email": "me@x"}
+        expired = client.get("/blur/jobs/gone/files/f1/preview", headers=me)
+        assert expired.status_code == 404 and "만료" in expired.json()["detail"]
+        assert client.get("/blur/jobs/j2/files/f1/preview", headers=me).status_code == 409
+    finally:
+        app.state.blur_client = None

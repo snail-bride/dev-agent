@@ -10,6 +10,7 @@ export default defineConfig({
       '/health': 'http://localhost:8000',
       '/commands': 'http://localhost:8000',
       '/conversations': 'http://localhost:8000',
+      '/blur': 'http://localhost:8000',
     },
   },
 })

@@ -29,21 +29,28 @@ logging.basicConfig(level=logging.INFO, format="%(levelname)s:     %(name)s - %(
 logger = logging.getLogger(__name__)
 
 
-def build_registry(cfg: Settings, http: httpx.AsyncClient) -> ToolRegistry:
+def build_app_clients(cfg: Settings, http: httpx.AsyncClient) -> dict[str, AppClient]:
+    """주소와 secret이 있는 앱만. 서비스 계정 토큰 하나를 같이 쓴다."""
+    if not cfg.agent_client_secret:
+        return {}
+    tokens = ServiceTokenProvider(http, cfg.keycloak_token_url, cfg.agent_client_id, cfg.agent_client_secret)
+    urls = {"blur": cfg.blur_url, "receipt-ocr": cfg.receipt_url, "room-climate": cfg.climate_url}
+    return {name: AppClient(http, tokens, url, name) for name, url in urls.items() if url}
+
+
+def build_registry(cfg: Settings, http: httpx.AsyncClient, clients: dict[str, AppClient] | None = None) -> ToolRegistry:
     """설정이 있는 도구만 등록한다. 로컬에서는 secret이 없어 앱 도구가 빠질 수 있다.
 
     코드 검색 도구(app/agent/code_search_tools.py)는 1단계부터 등록하지 않는다.
     """
     registry = ToolRegistry()
-
-    if cfg.agent_client_secret:
-        tokens = ServiceTokenProvider(http, cfg.keycloak_token_url, cfg.agent_client_id, cfg.agent_client_secret)
-        if cfg.blur_url:
-            registry.register(make_blur_tool(AppClient(http, tokens, cfg.blur_url, "blur")))
-        if cfg.receipt_url:
-            registry.register(make_receipt_tool(AppClient(http, tokens, cfg.receipt_url, "receipt-ocr")))
-        if cfg.climate_url:
-            registry.register(make_climate_tool(AppClient(http, tokens, cfg.climate_url, "room-climate")))
+    clients = build_app_clients(cfg, http) if clients is None else clients
+    if "blur" in clients:
+        registry.register(make_blur_tool(clients["blur"]))
+    if "receipt-ocr" in clients:
+        registry.register(make_receipt_tool(clients["receipt-ocr"]))
+    if "room-climate" in clients:
+        registry.register(make_climate_tool(clients["room-climate"]))
     if cfg.receipts_dsn:
         registry.register(make_receipt_query_tool(make_postgres_runner(cfg.receipts_dsn)))
 
@@ -65,8 +72,10 @@ async def build_conversations(cfg: Settings):
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # blur 동영상 업로드는 오래 걸릴 수 있어 쓰기 제한을 넉넉히 둔다
     async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, write=300.0)) as http:
+        clients = build_app_clients(settings, http)
+        app.state.blur_client = clients.get("blur")  # 모자이크 미리보기를 본인에게 내보낼 때 쓴다
         app.state.agent_service = AgentService(
-            llm=create_chat_llm(), registry=build_registry(settings, http),
+            llm=create_chat_llm(), registry=build_registry(settings, http, clients),
             conversations=await build_conversations(settings))
         yield
 
