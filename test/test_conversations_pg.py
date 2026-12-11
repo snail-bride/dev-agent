@@ -1,4 +1,5 @@
 """대화 기록 Postgres 저장소. TEST_PG_DSN이 있을 때만 돈다(CI는 Postgres 서비스 컨테이너를 붙인다)."""
+import datetime as dt
 import os
 
 import psycopg
@@ -15,7 +16,7 @@ pytestmark = pytest.mark.skipif(not DSN, reason="TEST_PG_DSN이 없어 실제 Po
 @pytest_asyncio.fixture
 async def repo():
     async with await psycopg.AsyncConnection.connect(DSN, autocommit=True) as conn:
-        await conn.execute("DROP TABLE IF EXISTS messages; DROP TABLE IF EXISTS conversations")
+        await conn.execute("DROP TABLE IF EXISTS shares; DROP TABLE IF EXISTS messages; DROP TABLE IF EXISTS conversations")
     r = PostgresConversationRepo(DSN)
     await r.migrate()
     await r.migrate()  # 두 번 불러도 괜찮아야 한다(앱 재시작)
@@ -74,3 +75,43 @@ async def test_list_orders_by_recent_update(repo):
     await repo.save_turn(StoredConversation("new", "me@x", "새 대화"), *_turn("q", "a"))
     await repo.save_turn(StoredConversation("old", "me@x", "옛 대화"), *_turn("다시", "b"))
     assert [c["id"] for c in await repo.list("me@x")] == ["old", "new"]
+
+
+@pytest.mark.asyncio
+async def test_shares_snapshot_list_revoke_and_cascade(repo):
+    chart = {"type": "chart", "title": "온습도", "link": "https://x", "series": []}
+    image = {"type": "image", "src": "/blur/jobs/j/files/f/preview"}
+    user, agent = _turn("온습도 보여줘", "22도예요", blocks=[chart, image])
+    await repo.save_turn(StoredConversation("c3", "me@x", "온습도 보여줘"), user, agent)
+    assert isinstance(agent.id, int) and user.id < agent.id
+    assert [m.id for m in await repo.messages("c3", "me@x")] == [user.id, agent.id]
+
+    assert await repo.find_message(agent.id, "other@x") is None
+    assert await repo.find_message(user.id, "me@x") is None  # 사용자 질문은 공유하지 않는다
+    conv_id, snap = await repo.find_message(agent.id, "me@x")
+    assert conv_id == "c3" and snap.question == "온습도 보여줘"
+    assert snap.blocks == [{"type": "chart", "title": "온습도", "series": []}]  # 사진과 홈랩 링크는 빠진다
+
+    later = dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=7)
+    token = await repo.create_share("me@x", conv_id, agent.id, snap, later)
+    with pytest.raises(PermissionError):
+        await repo.create_share("other@x", conv_id, agent.id, snap, later)
+
+    shared = await repo.get_share(token)
+    assert shared["content"] == "22도예요" and shared["blocks"] == snap.blocks
+    assert [s["token"] for s in await repo.list_shares("me@x")] == [token]
+    assert await repo.list_shares("other@x") == []
+
+    past = dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=1)
+    expired = await repo.create_share("me@x", conv_id, agent.id, snap, past)
+    assert await repo.get_share(expired) is None
+    assert [s["token"] for s in await repo.list_shares("me@x")] == [token]
+
+    assert await repo.revoke_share(token, "other@x") is False
+    assert await repo.revoke_share(token, "me@x") is True
+    assert await repo.revoke_share(token, "me@x") is False
+    assert await repo.get_share(token) is None
+
+    alive = await repo.create_share("me@x", conv_id, agent.id, snap, later)
+    assert await repo.delete("c3", "me@x") is True
+    assert await repo.get_share(alive) is None  # 대화를 지우면 링크도 사라진다

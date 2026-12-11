@@ -28,14 +28,38 @@ export async function sendMessage(question, files = [], conversationId = null) {
 async function getJson(url, init) {
   const res = await fetch(url, init)
   if (res.status === 401) throw new Error('로그인이 만료됐어요. 새로고침해서 다시 로그인해 주세요.')
-  if (!res.ok) throw new Error(`요청이 실패했어요 (HTTP ${res.status})`)
+  if (!res.ok) {
+    let detail = `요청이 실패했어요 (HTTP ${res.status})`
+    try {
+      const body = await res.json()
+      if (typeof body.detail === 'string') detail = body.detail
+    } catch { /* 본문이 JSON이 아니면 기본 문장 */ }
+    throw new Error(detail)
+  }
   return res.status === 204 ? null : res.json()
 }
+
+const postJson = (url, body) =>
+  getJson(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 
 // 대화 기록(기한 없이 저장). 서버가 로그인한 사용자의 것만 돌려준다.
 export const listConversations = () => getJson('/conversations')
 export const getConversation = (id) => getJson(`/conversations/${encodeURIComponent(id)}`)
 export const deleteConversation = (id) => getJson(`/conversations/${encodeURIComponent(id)}`, { method: 'DELETE' })
+
+// 공유 링크(HMO-9). 만들기·목록·끊기는 로그인한 본인 것만, 공개 조회(/api/s)는 로그인 없이.
+export const previewShare = (messageId) => postJson('/shares/preview', { message_id: messageId })
+export const createShare = (messageId, days) => postJson('/shares', { message_id: messageId, days })
+export const listShares = () => getJson('/shares')
+export const revokeShare = (token) => getJson(`/shares/${encodeURIComponent(token)}`, { method: 'DELETE' })
+
+// 404는 끊김·만료·없음을 구분하지 않는다. null이면 "만료됐어요"를 보여 준다.
+export async function getShared(token) {
+  const res = await fetch(`/api/s/${encodeURIComponent(token)}`)
+  if (res.status === 404) return null
+  if (!res.ok) throw new Error(`불러오지 못했어요 (HTTP ${res.status})`)
+  return res.json()
+}
 
 export async function fetchCommands() {
   try {

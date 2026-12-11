@@ -1,11 +1,12 @@
 import { useState, useRef, useEffect, useCallback, useReducer } from 'react'
-import { sendMessage, healthCheck, fetchCommands, listConversations, getConversation, deleteConversation } from './api'
+import { sendMessage, healthCheck, fetchCommands, listConversations, getConversation, deleteConversation, listShares, revokeShare } from './api'
 import { initialState, reducer, activeChat, canSend, sidebarItems, newChatKey } from './chats'
 import Sidebar from './components/Sidebar'
 import ChatMessage from './components/ChatMessage'
 import ChatInput from './components/ChatInput'
 import Header from './components/Header'
 import WelcomeScreen from './components/WelcomeScreen'
+import ShareDialog from './components/ShareDialog'
 import './App.css'
 
 // 사진만 보내고 글을 안 쓴 경우. 에이전트가 무엇을 할지 되묻는다.
@@ -24,6 +25,9 @@ export default function App() {
   const [commands, setCommands] = useState([])
   const [conversations, setConversations] = useState([])
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [shares, setShares] = useState([])
+  // 공유 창을 연 답의 message_id. null이면 닫혀 있다.
+  const [shareTarget, setShareTarget] = useState(null)
 
   const scrollToBottom = useCallback(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -38,12 +42,27 @@ export default function App() {
   }, [])
   useEffect(() => { refreshConversations() }, [refreshConversations])
 
+  const refreshShares = useCallback(() => {
+    listShares().then(setShares).catch(() => {})
+  }, [])
+  useEffect(() => { refreshShares() }, [refreshShares])
+
+  const errorMessage = (err) => ({ role: 'error', content: err.message, timestamp: new Date() })
+
+  const handleRevoke = async (share) => {
+    if (!window.confirm('이 링크를 끊을까요? 받은 사람은 더 이상 볼 수 없어요.')) return
+    try {
+      await revokeShare(share.token)
+    } catch (err) {
+      dispatch({ type: 'noted', message: errorMessage(err) })
+    }
+    refreshShares()
+  }
+
   // 저장된 메시지를 화면 메시지 모양으로 바꾼다. 사진은 저장하지 않아 장수만 보여 준다.
   const toScreenMessage = (m) => m.role === 'user'
     ? { role: 'user', content: m.content, imageCount: m.image_count, timestamp: m.created_at }
-    : { role: 'agent', content: m.content, usedTools: m.used_tools, blocks: m.blocks, timestamp: m.created_at }
-
-  const errorMessage = (err) => ({ role: 'error', content: err.message, timestamp: new Date() })
+    : { role: 'agent', content: m.content, usedTools: m.used_tools, blocks: m.blocks, timestamp: m.created_at, messageId: m.id }
 
   // item은 sidebarItems가 만든 항목이다. key가 있으면 화면이 이미 들고 있는 대화다
   // (답을 기다리는 중이거나 아직 못 본 답이 있다). 서버에는 보낸 메시지가 아직 없으니 그대로 연다.
@@ -73,6 +92,7 @@ export default function App() {
       if (conv.active) setPendingImages([])
       dispatch({ type: 'removed', id: conv.id, key: newChatKey() })
       refreshConversations()
+      refreshShares() // 대화를 지우면 그 대화의 링크도 사라진다
     } catch (err) {
       dispatch({ type: 'noted', message: errorMessage(err) })
     }
@@ -126,6 +146,7 @@ export default function App() {
         content: response.answer || '',
         usedTools: response.used_tools || [],
         blocks: response.blocks || [],
+        messageId: response.message_id,
         timestamp: new Date(),
       }
       dispatch({ type: 'replied', key, conversationId: response.conversation_id, message: agentMsg })
@@ -162,6 +183,8 @@ export default function App() {
       onNew={handleClear}
       onDelete={removeConversation}
       onClose={() => setSidebarOpen(false)}
+      shares={shares}
+      onRevoke={handleRevoke}
     />
     <div className="app">
       <Header isConnected={isConnected} onClear={handleClear} onMenu={() => setSidebarOpen(true)} />
@@ -173,7 +196,7 @@ export default function App() {
           // 대화를 바꾸면 메시지 컴포넌트를 새로 만든다(같은 자리의 다른 메시지가 상태를 물려받지 않게)
           <div className="messages-container" key={state.activeKey}>
             {chat.messages.map((msg, i) => (
-              <ChatMessage key={i} message={msg} />
+              <ChatMessage key={i} message={msg} onShare={setShareTarget} />
             ))}
 
             {chat.pending && (
@@ -212,6 +235,9 @@ export default function App() {
         disabled={!canSend(state)}
       />
     </div>
+    {shareTarget && (
+      <ShareDialog messageId={shareTarget} onClose={() => setShareTarget(null)} onCreated={refreshShares} />
+    )}
     </div>
   )
 }

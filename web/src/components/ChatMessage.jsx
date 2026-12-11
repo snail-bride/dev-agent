@@ -17,8 +17,8 @@ function uniqueTools(usedTools) {
   return [...new Set(usedTools || [])]
 }
 
-export default function ChatMessage({ message }) {
-  const { role, content, usedTools, blocks, imagePreviews, imageCount, timestamp } = message
+export default function ChatMessage({ message, onShare }) {
+  const { role, content, usedTools, blocks, imagePreviews, imageCount, timestamp, messageId } = message
 
   if (role === 'error') {
     return (
@@ -90,6 +90,11 @@ export default function ChatMessage({ message }) {
         </div>
 
         <Blocks blocks={blocks} />
+
+        {/* 저장된 답만 공유할 수 있다(서버가 message_id로 그 답을 찾아 복사한다) */}
+        {onShare && messageId && (
+          <button type="button" className="share-btn" onClick={() => onShare(messageId)}>링크 공유</button>
+        )}
       </div>
     </div>
   )
