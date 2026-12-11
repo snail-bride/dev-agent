@@ -101,6 +101,7 @@ receipt-ocr 세션, blur-util 세션, gitops 세션이 상의하고 사용자가
 - 공개 API: `GET /s/{token}`(index.html), `GET /api/s/{token}`(스냅숏 JSON). email 헤더를 읽지 않는다. 끊김·만료·없음은 모두 404 "만료됐어요". `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow`, `Referrer-Policy: no-referrer`.
 - 화면: 답마다 "링크 공유" 버튼 → 경고 한 줄과 미리보기를 보고 유효기간을 골라 만든다 → 복사 또는 휴대폰 공유 창. 사이드바 아래 "공유한 링크"에서 끊는다. `main.jsx`가 `/s/...` 주소면 채팅 앱 대신 공유 화면만 그린다(로그인 API를 부르지 않는다).
 - 인프라(gitops): oauth2-proxy `--skip-auth-route=GET=`로 `^/s/`, `^/api/s/`, `^/assets/`(공유 화면의 JS·CSS 번들). 예외 경로에서는 oauth2-proxy가 클라이언트가 보낸 X-Forwarded-Email을 지운다. 요청 수 제한은 걸지 않는다(Traefik이 출발지 IP를 노드 IP로 보므로 IP당 제한이 전체 제한이 된다. 토큰이 256비트라 추측은 불가능).
+- 캡처 공유(2026-12-11 사용자 요청): 공유 창의 "캡처로 보내기"가 미리보기 카드(질문과 답 한 세트)를 PNG로 만든다(`web/src/capture.js`, html-to-image). 휴대폰은 공유 창(Web Share API, 파일)으로, 파일 공유가 안 되는 브라우저는 내려받기. 서버를 거치지 않고 만료·회수가 없다.
 - 외부 접속(2026-12-11 사용자 결정): chat.hahamomo.com은 원래 집 LAN·Tailscale 전용이었다. 밖에서 휴대폰으로 쓰고 링크를 바깥 사람에게 보내려고 chat 서비스만 인터넷에 연다(로그인은 그대로). 다른 서비스는 닫아 둔다. gitops 작업.
 
 ### 4단계: 배포
