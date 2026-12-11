@@ -3,7 +3,7 @@
 - link:  {"type":"link","title","url","description"}
 - table: {"type":"table","title","columns":[...],"rows":[[...]]}
 - chart: {"type":"chart","kind":"line","title","unit","series":[{"name","style","points":[{"t","v"}]}],"link"}
-         style은 "solid" 또는 "dashed". 점이 없는 구간에서는 선을 끊는다.
+         style은 "solid" 또는 "dashed". 점이 없는 구간도 선을 잇는다(사용자 결정).
 """
 from __future__ import annotations
 

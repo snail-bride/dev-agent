@@ -10,12 +10,9 @@ const COLORS = ['var(--accent)', 'var(--green)', 'var(--orange)', 'var(--purple)
 const DASHED_COLOR = 'var(--text-secondary)'
 
 /**
- * 점 목록을 "끊긴 구간"마다 나눈다. 반환값은 점 목록의 목록이고, 각 목록이 선 하나로 그려진다.
- * room-climate는 값이 없는 구간에 점을 주지 않는다. 그 사이를 그냥 이으면 없던 값을 있는 것처럼 보이게 된다.
- *
- * points: [{x: ms, y: number}] (x 오름차순)
- *
- * TODO(사용자): 언제 선을 끊을지 정해 주세요. 지금은 끊지 않고 전부 잇습니다.
+ * 점 목록을 선 구간으로 나눈다. 반환값은 점 목록의 목록이고, 각 목록이 선 하나로 그려진다.
+ * room-climate는 값이 없는 구간에 점을 주지 않는다. 그 구간은 끊지 않고 그냥 잇는다(2026-12-11 사용자 결정).
+ * 나중에 끊기로 하면 여기서만 나누면 된다.
  */
 export function splitAtGaps(points) {
   return [points]
