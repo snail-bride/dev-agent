@@ -27,5 +27,16 @@ class Settings(BaseSettings):
 
     cors_origins: str = "http://localhost:3000"
 
+    # 서비스 계정(Keycloak client_credentials). secret은 Secret dev-agent-oidc(키 client-secret)에서 온다
+    keycloak_token_url: str = "https://keycloak.hahamomo.com/realms/homelab/protocol/openid-connect/token"
+    agent_client_id: str = "dev-agent"
+    agent_client_secret: str | None = None
+
+    # 앱 주소. 비어 있으면 그 도구는 등록하지 않는다
+    blur_url: str | None = None       # 클러스터 안: http://blur.blur.svc
+    receipt_url: str | None = None    # receipt-ocr PR #1 배포 뒤에 정한다
+    climate_url: str | None = None    # 클러스터 안: http://room-climate-web.room-climate.svc
+    receipts_dsn: str | None = None   # pg-rw.postgres.svc:5432/receipts, role receipts_ro
+
 
 settings = Settings()

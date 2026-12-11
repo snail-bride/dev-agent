@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import datetime as dt
 import logging
 from collections import Counter
 
@@ -22,7 +23,16 @@ SYSTEM_PROMPT = """너는 홈랩 앱들을 대신 써 주는 한국어 비서다
 - 사용자의 요청에 맞는 도구가 있으면 도구를 부른다. 맞는 도구가 없으면 직접 짧게 답한다.
 - 도구 결과의 표, 링크, 차트는 화면에 따로 보여지므로 답에서 다시 나열하지 않는다.
 - 자동 결과를 확정된 것처럼 말하지 않는다. 확인 화면이 있으면 거기서 확인하라고 안내한다.
-- 첨부 이미지는 너에게 보이지 않는다. 개수만 알려 준다."""
+- 첨부 이미지는 너에게 보이지 않는다. 개수만 알려 준다.
+- 표의 숫자는 너에게 보이지 않을 수 있다. 그럴 때는 숫자를 지어내지 말고 화면의 표를 보라고 한다."""
+
+KST = dt.timezone(dt.timedelta(hours=9))
+
+
+def _system_prompt(now: dt.datetime | None = None) -> str:
+    # "이번 달", "어제"를 SQL과 기간 인자로 바꾸려면 오늘 날짜가 필요하다
+    now = now or dt.datetime.now(KST)
+    return f"{SYSTEM_PROMPT}\n지금은 {now:%Y-%m-%d %H:%M} (한국 시각, {'월화수목금토일'[now.weekday()]}요일)이다."
 
 
 def _user_message(question: str, ctx: ToolContext) -> str:
@@ -38,7 +48,7 @@ class AgentService:
 
     async def answer(self, question: str, ctx: ToolContext | None = None) -> ChatResponse:
         ctx = ctx or ToolContext()
-        session = self.llm.start(SYSTEM_PROMPT, self.registry.specs())
+        session = self.llm.start(_system_prompt(), self.registry.specs())
         blocks: list[dict] = []
         used_tools: list[str] = []
 

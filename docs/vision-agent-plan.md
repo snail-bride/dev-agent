@@ -83,6 +83,12 @@ receipt-ocr 세션, blur-util 세션, gitops 세션이 상의하고 사용자가
   - 브라우저 로그인용 Keycloak 클라이언트 `chat`을 새로 만든다. 서비스 계정용 `dev-agent` 클라이언트와는 따로다.
   - 채팅에 들어올 수 있는 그룹을 정한다(배포 요청 전에 사용자에게 확인).
   - Gemini 키(`GOOGLE_API_KEY`)와 `dev-agent-oidc` client secret을 dev-agent ns에 봉인한다.
+- 앱 환경변수(`app/config.py`). 주소나 secret이 비어 있는 도구는 등록하지 않는다(시작 로그 `registered tools`).
+  - `GOOGLE_API_KEY`(Secret), `GEMINI_MODEL`(기본 gemini-3.5-flash)
+  - `AGENT_CLIENT_SECRET`(Secret `dev-agent-oidc`의 `client-secret`), `KEYCLOAK_TOKEN_URL`(기본 homelab realm), `AGENT_CLIENT_ID`(기본 dev-agent)
+  - `BLUR_URL=http://blur.blur.svc`, `CLIMATE_URL=http://room-climate-web.room-climate.svc`, `RECEIPT_URL`(receipt-ocr 배포 뒤)
+  - `RECEIPTS_DSN`: `postgresql://receipts_ro:<비밀번호>@pg-rw.postgres.svc:5432/receipts` (비밀번호는 Secret). statement_timeout은 앱이 접속 옵션으로도 건다.
+- 화면 블록 형태(link, table, chart)는 `app/tools/blocks.py`에 정의돼 있다. 3단계 화면이 이걸 그린다.
 
 ## SQL 안전장치 (receipt_query)
 

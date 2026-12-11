@@ -1,6 +1,8 @@
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -8,21 +10,47 @@ from app.agent.service import AgentService
 from app.agent.tools import ToolRegistry
 from app.api import agent, health
 from app.api.exception_handler import generic_exception_handler
-from app.config import settings
+from app.config import Settings, settings
 from app.llm.factory import create_chat_llm
 from app.middleware.request_id import RequestIdMiddleware
+from app.tools.app_client import AppClient
+from app.tools.blur import make_blur_tool
+from app.tools.climate import make_climate_tool
+from app.tools.receipt import make_receipt_tool
+from app.tools.receipt_query import make_postgres_runner, make_receipt_query_tool
+from app.tools.service_token import ServiceTokenProvider
+
+logger = logging.getLogger(__name__)
 
 
-def build_registry() -> ToolRegistry:
-    # 1단계: 등록된 도구가 없다. blur, receipt, receipt_query, climate는 2단계에서 붙인다.
-    # 코드 검색 도구는 app/agent/code_search_tools.py에 남아 있고 등록만 뺐다.
-    return ToolRegistry()
+def build_registry(cfg: Settings, http: httpx.AsyncClient) -> ToolRegistry:
+    """설정이 있는 도구만 등록한다. 로컬에서는 secret이 없어 앱 도구가 빠질 수 있다.
+
+    코드 검색 도구(app/agent/code_search_tools.py)는 1단계부터 등록하지 않는다.
+    """
+    registry = ToolRegistry()
+
+    if cfg.agent_client_secret:
+        tokens = ServiceTokenProvider(http, cfg.keycloak_token_url, cfg.agent_client_id, cfg.agent_client_secret)
+        if cfg.blur_url:
+            registry.register(make_blur_tool(AppClient(http, tokens, cfg.blur_url, "blur")))
+        if cfg.receipt_url:
+            registry.register(make_receipt_tool(AppClient(http, tokens, cfg.receipt_url, "receipt-ocr")))
+        if cfg.climate_url:
+            registry.register(make_climate_tool(AppClient(http, tokens, cfg.climate_url, "room-climate")))
+    if cfg.receipts_dsn:
+        registry.register(make_receipt_query_tool(make_postgres_runner(cfg.receipts_dsn)))
+
+    logger.info("registered tools: %s", registry.names())
+    return registry
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    app.state.agent_service = AgentService(llm=create_chat_llm(), registry=build_registry())
-    yield
+    # blur 동영상 업로드는 오래 걸릴 수 있어 쓰기 제한을 넉넉히 둔다
+    async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, write=300.0)) as http:
+        app.state.agent_service = AgentService(llm=create_chat_llm(), registry=build_registry(settings, http))
+        yield
 
 
 app = FastAPI(lifespan=lifespan)

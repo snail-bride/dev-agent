@@ -13,3 +13,5 @@ pytest-asyncio
 pydantic-settings
 python-multipart
 google-genai
+psycopg[binary]
+sqlglot
