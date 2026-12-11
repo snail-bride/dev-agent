@@ -5,7 +5,7 @@ import './ChatInput.css'
 // 자주 쓰는 것만 버튼으로 둔다(2026-12-11 사용자 결정). 버튼은 명령어를 대신 보내 줄 뿐이다.
 // 사진이 필요한 버튼은 바로 보내지 않고 명령어를 넣은 뒤 사진 고르는 창을 연다.
 export const QUICK_ACTIONS = [
-  { icon: '\uD83D\uDE36', label: '얼굴 가리기', text: '/가리기', needsPhoto: true },
+  { icon: '\uD83D\uDE36', label: '모자이크', text: '/모자이크', needsPhoto: true },
   { icon: '\uD83E\uDDFE', label: '영수증 정리', text: '/영수증', needsPhoto: true },
   { icon: '\uD83C\uDF21\uFE0F', label: '온습도', text: '/온습도' },
   { icon: '\uD83D\uDCB0', label: '이번 달 합계', text: '/조회 이번달' },

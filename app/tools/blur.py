@@ -35,7 +35,7 @@ def make_blur_tool(client: AppClient) -> Tool:
 
         rejected = body.get("rejected") or []
         result_blocks = [blocks.link(
-            "얼굴 가리기 확인 화면", body["reviewUrl"],
+            "모자이크 확인 화면", body["reviewUrl"],
             "자동 검출까지 했어요. 확인 화면에서 확인하고 받아 가세요.",
         )]
         if rejected:
@@ -44,14 +44,14 @@ def make_blur_tool(client: AppClient) -> Tool:
         return ToolResult(
             for_llm={"created": True, "accepted": len(body.get("files") or []), "rejected": len(rejected)},
             blocks=result_blocks,
-            reply=None if rejected else "얼굴 가리기 작업을 만들었어요. 확인 화면에서 확인하고 받아 가세요.",
+            reply=None if rejected else "모자이크 작업을 만들었어요. 확인 화면에서 확인하고 받아 가세요.",
         )
 
     return Tool(
         name="blur",
-        label="얼굴 가리기",
-        description="첨부한 사진이나 동영상에서 얼굴을 찾아 가리는 작업을 만든다. "
-                    "사용자가 사진의 얼굴, 사람, 개인정보를 가려 달라고 할 때 쓴다. 첨부 파일이 있어야 한다.",
+        label="모자이크",
+        description="첨부한 사진이나 동영상에서 얼굴을 찾아 모자이크하는 작업을 만든다. "
+                    "사용자가 사진의 얼굴, 사람, 개인정보를 가리거나 모자이크해 달라고 할 때 쓴다. 첨부 파일이 있어야 한다.",
         parameters={"type": "object", "properties": {}},
         run=run,
     )

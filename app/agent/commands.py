@@ -81,9 +81,9 @@ async def _climate(args: list[str], ctx: ToolContext, registry: ToolRegistry) ->
     return _with_default_reply(result, "온습도 추이예요.")
 
 
-# ---- /가리기, /영수증 --------------------------------------------------------
+# ---- /모자이크, /영수증 --------------------------------------------------------
 async def _blur(args: list[str], ctx: ToolContext, registry: ToolRegistry) -> ToolResult:
-    return _with_default_reply(await registry.run("blur", {}, ctx), "얼굴 가리기 작업을 만들었어요.")
+    return _with_default_reply(await registry.run("blur", {}, ctx), "모자이크 작업을 만들었어요.")
 
 
 async def _receipt(args: list[str], ctx: ToolContext, registry: ToolRegistry) -> ToolResult:
@@ -104,12 +104,12 @@ def _with_default_reply(result: ToolResult, default: str) -> ToolResult:
 
 
 COMMANDS: list[Command] = [
-    Command(("가리기", "blur"), "/가리기 (사진 첨부)", "사진 속 얼굴을 가리는 작업을 만들어요", _blur),
+    Command(("모자이크", "가리기", "blur"), "/모자이크 (사진 첨부)", "사진 속 얼굴을 모자이크해요", _blur),
     Command(("영수증", "receipt"), "/영수증 (사진 첨부)", "영수증 사진을 읽어 가계부에 넣을 준비를 해요", _receipt),
     Command(("온습도", "climate"), "/온습도 [지금|하루|일주일|한달] [방 이름…]", "집 온습도를 보여 줘요. 기본은 오늘 추이", _climate),
     Command(("조회", "query"), "/조회 [이번달|가게별|월별|품목]", "확인한 영수증을 정해 둔 방식으로 조회해요", _query),
 ]
-_TOOL_OF = {"가리기": "blur", "영수증": "receipt", "온습도": "climate", "조회": "receipt_query"}
+_TOOL_OF = {"모자이크": "blur", "영수증": "receipt", "온습도": "climate", "조회": "receipt_query"}
 
 
 def help_text(registry: ToolRegistry) -> str:

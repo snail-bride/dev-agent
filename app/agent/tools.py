@@ -47,7 +47,7 @@ class Tool:
     description: str
     parameters: dict[str, Any]
     run: ToolFn
-    label: str | None = None  # 사용자에게 보여 줄 짧은 이름(예: "얼굴 가리기"). 없으면 description을 쓴다
+    label: str | None = None  # 사용자에게 보여 줄 짧은 이름(예: "모자이크"). 없으면 description을 쓴다
 
     def spec(self) -> ToolSpec:
         return ToolSpec(self.name, self.description, self.parameters)

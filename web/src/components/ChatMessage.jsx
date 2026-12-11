@@ -2,7 +2,7 @@ import ReactMarkdown from 'react-markdown'
 import Blocks from './Blocks'
 
 const TOOL_LABELS = {
-  blur: '얼굴 가리기',
+  blur: '모자이크',
   receipt: '영수증 정리',
   receipt_query: '영수증 조회',
   climate: '온습도',

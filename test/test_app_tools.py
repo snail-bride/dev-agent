@@ -79,7 +79,7 @@ async def test_blur_creates_job_and_returns_review_link():
     assert req.headers["X-Agent-User"] == USER
     assert req.headers["Authorization"] == "Bearer tok1"
     assert b'name="file"; filename="a.jpg"' in req.content
-    assert result.blocks[0] == {"type": "link", "title": "얼굴 가리기 확인 화면", "url": "https://blur/jobs/j1",
+    assert result.blocks[0] == {"type": "link", "title": "모자이크 확인 화면", "url": "https://blur/jobs/j1",
                                 "description": "자동 검출까지 했어요. 확인 화면에서 확인하고 받아 가세요."}
     assert result.for_llm == {"created": True, "accepted": 1, "rejected": 0}
 
