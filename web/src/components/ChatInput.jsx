@@ -1,10 +1,21 @@
-import { useState, useRef, useCallback } from 'react'
+import { forwardRef, useImperativeHandle, useState, useRef, useCallback } from 'react'
 import './ChatInput.css'
 
-export default function ChatInput({ onSend, onImageAttach, pendingImages, onRemoveImage, disabled }) {
+// 시작 화면의 예시 버튼이 입력창에 문장을 넣고 사진 고르는 창을 열 수 있게 ref로 연다
+const ChatInput = forwardRef(function ChatInput({ onSend, onImageAttach, pendingImages, onRemoveImage, disabled }, ref) {
   const [text, setText] = useState('')
   const textareaRef = useRef(null)
   const fileInputRef = useRef(null)
+
+  useImperativeHandle(ref, () => ({
+    fill(value) {
+      setText(value)
+      textareaRef.current?.focus()
+    },
+    pickImages() {
+      fileInputRef.current?.click()
+    },
+  }), [])
 
   const handleSubmit = useCallback(() => {
     if (disabled) return
@@ -91,4 +102,6 @@ export default function ChatInput({ onSend, onImageAttach, pendingImages, onRemo
       </div>
     </div>
   )
-}
+})
+
+export default ChatInput

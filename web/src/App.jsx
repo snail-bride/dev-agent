@@ -17,6 +17,7 @@ export default function App() {
   // 서버가 준 대화 id. 다음 메시지에 실어 보내야 대화가 이어진다.
   const [conversationId, setConversationId] = useState(null)
   const messagesEndRef = useRef(null)
+  const inputRef = useRef(null)
 
   const scrollToBottom = useCallback(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -78,6 +79,16 @@ export default function App() {
     }
   }
 
+  // 시작 화면 예시: 사진이 필요 없으면 바로 보내고, 필요하면 문장만 넣고 사진 고르는 창을 연다
+  const handlePick = (suggestion) => {
+    if (suggestion.needsPhoto) {
+      inputRef.current?.fill(suggestion.text)
+      inputRef.current?.pickImages()
+    } else {
+      handleSend(suggestion.text)
+    }
+  }
+
   const handleClear = () => {
     setMessages([])
     setPendingImages([])
@@ -90,7 +101,7 @@ export default function App() {
 
       <main className="chat-area">
         {messages.length === 0 && !isLoading ? (
-          <WelcomeScreen />
+          <WelcomeScreen onPick={handlePick} />
         ) : (
           <div className="messages-container">
             {messages.map((msg, i) => (
@@ -123,6 +134,7 @@ export default function App() {
       </main>
 
       <ChatInput
+        ref={inputRef}
         onSend={handleSend}
         onImageAttach={handleImageAttach}
         pendingImages={pendingImages}

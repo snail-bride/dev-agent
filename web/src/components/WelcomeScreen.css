@@ -48,7 +48,9 @@
   border-radius: var(--radius-md);
   font-size: 13px;
   color: var(--text-secondary);
-  cursor: default;
+  cursor: pointer;
+  font-family: inherit;
+  text-align: left;
   transition: all 0.15s;
 }
 

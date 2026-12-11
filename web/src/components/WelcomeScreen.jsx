@@ -1,13 +1,14 @@
 import './WelcomeScreen.css'
 
+// needsPhoto: 사진이 있어야 하는 예시. 누르면 바로 보내지 않고 문장을 넣은 뒤 사진 고르는 창을 연다.
 const suggestions = [
-  { icon: '\uD83D\uDE36', text: '(사진 첨부) 얼굴 가려줘' },
-  { icon: '\uD83E\uDDFE', text: '(영수증 사진 첨부) 이 영수증 정리해줘' },
-  { icon: '\uD83D\uDCB0', text: '이번 달 영수증 합계 얼마야?' },
-  { icon: '\uD83C\uDF21\uFE0F', text: '어제 거실 습도 어땠어?' },
+  { icon: '\uD83D\uDE36', label: '(사진 첨부) 얼굴 가려줘', text: '이 사진 얼굴 가려줘', needsPhoto: true },
+  { icon: '\uD83E\uDDFE', label: '(영수증 사진 첨부) 이 영수증 정리해줘', text: '이 영수증 정리해줘', needsPhoto: true },
+  { icon: '\uD83D\uDCB0', label: '이번 달 영수증 합계 얼마야?', text: '이번 달 영수증 합계 얼마야?' },
+  { icon: '\uD83C\uDF21\uFE0F', label: '어제 거실 습도 어땠어?', text: '어제 거실 습도 어땠어?' },
 ]
 
-export default function WelcomeScreen() {
+export default function WelcomeScreen({ onPick }) {
   return (
     <div className="welcome">
       <div className="welcome-icon">
@@ -24,10 +25,10 @@ export default function WelcomeScreen() {
       </p>
       <div className="suggestions">
         {suggestions.map((s, i) => (
-          <div key={i} className="suggestion-chip">
+          <button key={i} type="button" className="suggestion-chip" onClick={() => onPick(s)}>
             <span className="suggestion-icon">{s.icon}</span>
-            <span>{s.text}</span>
-          </div>
+            <span>{s.label}</span>
+          </button>
         ))}
       </div>
     </div>
