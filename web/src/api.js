@@ -7,6 +7,13 @@ export async function sendMessage(question, files = [], conversationId = null) {
   for (const file of files) form.append('files', file)
 
   const res = await fetch('/agent', { method: 'POST', body: form })
+  // oauth2-proxy는 /agent에서 세션이 없으면 로그인 페이지로 보내지 않고 401을 준다(--api-route)
+  if (res.status === 401) {
+    throw new Error('로그인이 만료됐어요. 새로고침해서 다시 로그인해 주세요.')
+  }
+  if (res.status === 403) {
+    throw new Error('이 채팅을 쓸 권한이 없어요. 관리자에게 blur-users 그룹을 요청해 주세요.')
+  }
   if (!res.ok) {
     let detail = `요청이 실패했어요 (HTTP ${res.status})`
     try {
