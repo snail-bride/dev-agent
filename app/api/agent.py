@@ -1,19 +1,38 @@
-from fastapi import Depends, HTTPException, APIRouter
+from typing import Annotated
 
-from app.agent.dto import AgentResponse, AgentRequest
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile
+
+from app.agent.dto import ChatResponse
 from app.agent.service import AgentService
+from app.agent.tools import Attachment, ToolContext
+from app.config import settings
 from app.deps import get_agent_service
 
 router = APIRouter()
 
 
-@router.post("/agent", response_model=AgentResponse, summary="질문 한 개만 받아서 에이전트 처리")
+@router.post("/agent", response_model=ChatResponse, summary="질문 텍스트와 이미지 0장 이상을 받아 에이전트 처리")
 async def agent(
-        req: AgentRequest,
+        question: Annotated[str, Form(min_length=1, max_length=2000)],
+        files: Annotated[list[UploadFile], File()] = [],
+        # 웹 채팅 앞 oauth2-proxy가 넣어 주는 Keycloak email(원칙 4). 로컬 실행에서는 없을 수 있다.
+        x_forwarded_email: Annotated[str | None, Header()] = None,
         service: AgentService = Depends(get_agent_service),
-):
-    question = req.question.strip()
+) -> ChatResponse:
+    question = question.strip()
     if not question:
-        raise HTTPException(status_code=400, detail="question is required")
-    api_response = await service.answer(question, req.image_keys)
-    return api_response
+        raise HTTPException(status_code=400, detail="질문을 입력해 주세요")
+    if len(files) > settings.max_upload_files:
+        raise HTTPException(status_code=413, detail=f"이미지는 한 번에 {settings.max_upload_files}장까지 보낼 수 있어요")
+
+    attachments = []
+    for f in files:
+        if not (f.content_type or "").startswith("image/"):
+            raise HTTPException(status_code=415, detail=f"이미지만 보낼 수 있어요: {f.filename}")
+        data = await f.read(settings.max_upload_bytes + 1)
+        if len(data) > settings.max_upload_bytes:
+            raise HTTPException(status_code=413, detail=f"이미지가 너무 커요: {f.filename}")
+        attachments.append(Attachment(filename=f.filename or "image", content_type=f.content_type, data=data))
+
+    ctx = ToolContext(user_email=x_forwarded_email, attachments=attachments)
+    return await service.answer(question, ctx)

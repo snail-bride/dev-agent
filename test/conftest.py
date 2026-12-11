@@ -5,6 +5,8 @@ from starlette.testclient import TestClient
 
 from app.repository.base import ChunkRepository
 from app.agent.service import AgentService
+from app.agent.tools import ToolRegistry
+from app.llm.base import LLMTurn
 from app.main import app
 from app.deps import get_agent_service
 from app.repository.json_chunk_repository import JsonChunkRepository
@@ -133,47 +135,43 @@ class FakeRepository(ChunkRepository):
         return 1
 
 
+class FakeSession:
+    """LLMTurn을 미리 정한 순서대로 돌려주는 가짜 대화. 받은 메시지를 기록한다."""
+
+    def __init__(self, turns):
+        self.turns = list(turns)
+        self.user_messages = []
+        self.tool_results = []
+
+    async def send_user(self, text):
+        self.user_messages.append(text)
+        return self.turns.pop(0)
+
+    async def send_tool_results(self, results):
+        self.tool_results.append(results)
+        return self.turns.pop(0)
+
+
+class FakeChatLLM:
+    def __init__(self, turns):
+        self.session = FakeSession(turns)
+        self.system = None
+        self.tool_specs = None
+
+    def start(self, system, tools):
+        self.system = system
+        self.tool_specs = tools
+        return self.session
+
+
 @pytest.fixture
-def client(fake_repository: FakeRepository):
-    answers = [
-        json.dumps({
-            'tool': 'retrieve_docs',
-            'routed_question': 'test_answer_routes_doc_question',
-            'reason': '',
-            'direct_answer': 'stubbed answer',
-            'is_final': False,
-        }),
-        'test_answer_routes_doc_question',
-        json.dumps({
-            'tool': 'retrieve_docs',
-            'routed_question': 'test_answer_routes_doc_question',
-            'reason': '',
-            'direct_answer': 'stubbed answer',
-            'is_final': False,
-        }),
-        'test_answer_routes_doc_question',
-        json.dumps({
-            'tool': 'retrieve_docs',
-            'routed_question': 'test_answer_routes_doc_question',
-            'reason': '',
-            'direct_answer': 'stubbed answer',
-            'is_final': True,
-        })
-    ]
-    fake_embedder = FakeEmbedder()
-    fake_llm_client = FakeLLMClient(answers)
+def fake_llm():
+    return FakeChatLLM([LLMTurn(text="안녕하세요")])
 
-    fake_repository = fake_repository
 
-    def override_get_agent_service():
-        return AgentService(
-            repository=fake_repository,
-            embed=fake_embedder.embed,
-            query_to_llm=fake_llm_client.query_to_llm,
-        )
-
-    app.dependency_overrides[get_agent_service] = override_get_agent_service
-    with TestClient(app) as test_client:
-        yield test_client
-
+@pytest.fixture
+def client(fake_llm):
+    app.dependency_overrides[get_agent_service] = lambda: AgentService(llm=fake_llm, registry=ToolRegistry())
+    # lifespan은 실제 Gemini 클라이언트를 만들므로 TestClient를 with 없이 써서 건너뛴다
+    yield TestClient(app)
     app.dependency_overrides.clear()

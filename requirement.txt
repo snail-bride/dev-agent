@@ -10,3 +10,6 @@ numpy
 pytest
 httpx
 pytest-asyncio
+pydantic-settings
+python-multipart
+google-genai

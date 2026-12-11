@@ -1,0 +1,80 @@
+"""도구 레지스트리.
+
+도구 하나 = 이름, 설명, 인자 JSON 스키마, async 실행 함수.
+실행 결과는 두 갈래로 나뉜다.
+- for_llm: 모델에 돌려줄 최소 요약. OCR 결과, DB 행, 시계열 점은 넣지 않는다(원칙 3).
+- blocks: 채팅 화면에 그대로 보여 줄 것(텍스트, 링크 카드, 표, 차트). 모델은 보지 않는다.
+"""
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+from app.llm.base import ToolSpec
+
+
+@dataclass(frozen=True)
+class Attachment:
+    filename: str
+    content_type: str
+    data: bytes
+
+
+@dataclass(frozen=True)
+class ToolContext:
+    """요청마다 하나. 이미지 바이트와 사용자 email은 모델을 거치지 않고 여기로만 흐른다(원칙 1, 4)."""
+    user_email: str | None = None
+    attachments: list[Attachment] = field(default_factory=list)
+
+
+@dataclass
+class ToolResult:
+    for_llm: dict[str, Any]
+    blocks: list[dict[str, Any]] = field(default_factory=list)
+
+
+ToolFn = Callable[[dict[str, Any], ToolContext], Awaitable[ToolResult]]
+
+
+@dataclass(frozen=True)
+class Tool:
+    name: str
+    description: str
+    parameters: dict[str, Any]
+    run: ToolFn
+    label: str | None = None  # 사용자에게 보여 줄 짧은 이름(예: "얼굴 가리기"). 없으면 description을 쓴다
+
+    def spec(self) -> ToolSpec:
+        return ToolSpec(self.name, self.description, self.parameters)
+
+
+class ToolRegistry:
+    def __init__(self, tools: list[Tool] | None = None):
+        self._tools: dict[str, Tool] = {}
+        for tool in tools or []:
+            self.register(tool)
+
+    def register(self, tool: Tool) -> None:
+        if tool.name in self._tools:
+            raise ValueError(f"duplicate tool: {tool.name}")
+        self._tools[tool.name] = tool
+
+    def specs(self) -> list[ToolSpec]:
+        return [t.spec() for t in self._tools.values()]
+
+    def names(self) -> list[str]:
+        return list(self._tools)
+
+    def label(self, name: str) -> str:
+        tool = self._tools.get(name)
+        if tool is None:
+            return name
+        return tool.label or tool.description
+
+    async def run(self, name: str, args: dict[str, Any], ctx: ToolContext) -> ToolResult:
+        tool = self._tools.get(name)
+        if tool is None:
+            # 모델이 없는 도구를 지어낸 경우. 예외 대신 모델에 알려서 스스로 고치게 한다.
+            return ToolResult(for_llm={"error": f"unknown tool: {name}", "available": self.names()})
+        return await tool.run(args, ctx)

@@ -5,36 +5,24 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.agent.service import AgentService
-from app.api import agent, images, health
+from app.agent.tools import ToolRegistry
+from app.api import agent, health
 from app.api.exception_handler import generic_exception_handler
 from app.config import settings
-from app.llm.factory import create_embedder, create_llm_client
+from app.llm.factory import create_chat_llm
 from app.middleware.request_id import RequestIdMiddleware
-from app.repository.factory import create_chunk_repository
-from app.storage.factory import create_image_storage
+
+
+def build_registry() -> ToolRegistry:
+    # 1단계: 등록된 도구가 없다. blur, receipt, receipt_query, climate는 2단계에서 붙인다.
+    # 코드 검색 도구는 app/agent/code_search_tools.py에 남아 있고 등록만 뺐다.
+    return ToolRegistry()
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    image_storage = create_image_storage()
-    embedder = create_embedder()
-    chunk_repository = create_chunk_repository()
-    llm_client = create_llm_client()
-
-    agent_service = AgentService(
-        repository=chunk_repository,
-        embed=embedder.embed,
-        query_to_llm=llm_client.query_to_llm,
-    )
-
-    app.state.image_storage = image_storage
-    app.state.embedder = embedder
-    app.state.chunk_repository = chunk_repository
-    app.state.llm_client = llm_client
-    app.state.agent_service = agent_service
+    app.state.agent_service = AgentService(llm=create_chat_llm(), registry=build_registry())
     yield
-    if hasattr(chunk_repository, "close"):
-        await chunk_repository.close()
 
 
 app = FastAPI(lifespan=lifespan)
@@ -50,4 +38,3 @@ app.add_exception_handler(Exception, generic_exception_handler)
 
 app.include_router(health.router)
 app.include_router(agent.router)
-app.include_router(images.router)

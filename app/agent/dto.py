@@ -1,29 +1,15 @@
-from typing import List, Literal
+from typing import Any
 
 from pydantic import BaseModel, Field
 
-from app.repository.base import ChunkSearchHit
 
+class ChatResponse(BaseModel):
+    """채팅 한 번의 응답.
 
-class AgentRequest(BaseModel):
-    question: str = Field(..., min_length=1, max_length=2000)
-    image_keys: list[str] | None = None
-
-
-class Source(BaseModel):
-    path: str
-    snippet: str | None = None
-    score: float | None = None
-
-
-class AgentResponse(BaseModel):
-    used_tool: Literal["retrieve_docs", "search_repo", "direct", "blur"]
-    sources: List[Source]
-    result_image_keys: list[str] | None = None
-    reason: str
+    answer: 모델이 쓴 문장.
+    blocks: 도구가 만든 화면 블록(link, table, chart 등). 모델을 거치지 않은 도구 결과 그대로다.
+    used_tools: 이번 응답에서 실행한 도구 이름, 실행 순서대로.
+    """
     answer: str
-
-
-class BedrockResponse(BaseModel):
-    answer: str
-    chunks: List[ChunkSearchHit]
+    blocks: list[dict[str, Any]] = Field(default_factory=list)
+    used_tools: list[str] = Field(default_factory=list)
