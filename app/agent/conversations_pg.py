@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 CREATE INDEX IF NOT EXISTS messages_conversation ON messages (conversation_id, id);
 
--- 공유 링크: 에이전트 답 하나를 그 순간 그대로 복사해 둔다(사진 블록은 넣지 않는다). 대화를 지우면 같이 지운다.
+-- 공유 링크: 에이전트 답 하나를 그 순간 그대로 복사해 둔다(사진은 경로만, 볼 때 blur에서 받는다). 대화를 지우면 같이 지운다.
 CREATE TABLE IF NOT EXISTS shares (
     token           text PRIMARY KEY,
     owner           text NOT NULL,
@@ -170,5 +170,5 @@ class PostgresConversationRepo:
     async def get_share(self, token: str) -> dict[str, Any] | None:
         async with await self._connect() as conn:
             return await (await conn.execute(
-                """SELECT question, content, blocks, answered_at, expires_at FROM shares
+                """SELECT question, content, blocks, answered_at, expires_at, owner FROM shares
                    WHERE token = %s AND revoked_at IS NULL AND expires_at > now()""", (token,))).fetchone()
