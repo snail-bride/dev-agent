@@ -22,6 +22,8 @@ from app.tools.receipt import make_receipt_tool
 from app.tools.receipt_query import make_postgres_runner, make_receipt_query_tool
 from app.tools.service_token import ServiceTokenProvider
 
+# uvicorn은 자기 로거만 설정한다. 앱 로거(app.*)의 INFO가 버려지지 않게 앱 쪽 로깅을 켠다.
+logging.basicConfig(level=logging.INFO, format="%(levelname)s:     %(name)s - %(message)s")
 logger = logging.getLogger(__name__)
 
 
