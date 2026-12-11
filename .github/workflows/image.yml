@@ -57,7 +57,7 @@ jobs:
       - name: Smoke — /health와 채팅 화면
         run: |
           # 키는 가짜다. 시작할 때 Gemini를 부르지 않으므로 뜨기만 하면 된다
-          docker run -d --name agent -e GOOGLE_API_KEY=dummy -p 8000:8000 dev-agent:smoke
+          docker run -d --name agent -e GOOGLE_API_KEY=dummy -e HOST=0.0.0.0 -p 8000:8000 dev-agent:smoke
           for i in $(seq 1 30); do
             code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8000/health || true)
             [ "$code" = "200" ] && break

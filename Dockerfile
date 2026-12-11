@@ -20,4 +20,7 @@ COPY --from=web /web/dist web/dist
 RUN useradd -u 10001 -m app
 USER 10001
 EXPOSE 8000
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
+# 기본은 127.0.0.1: 같은 파드의 oauth2-proxy만 닿게 한다. 앱은 X-Forwarded-Email을 사용자 email로 믿으므로
+# 프록시를 건너뛴 요청이 오면 안 된다(room-climate와 같은 구성). 로컬이나 CI에서는 HOST=0.0.0.0으로 연다.
+ENV HOST=127.0.0.1
+CMD ["sh", "-c", "exec uvicorn app.main:app --host \"$HOST\" --port 8000"]
