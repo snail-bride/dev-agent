@@ -13,7 +13,7 @@ export default function Header({ isConnected, onClear }) {
           </svg>
         </div>
         <div className="header-title">
-          <h1>홈랩 채팅</h1>
+          <h1>하모하모</h1>
           <span className="header-subtitle">blur · 영수증 · 온습도</span>
         </div>
       </div>
