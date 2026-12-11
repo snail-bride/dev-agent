@@ -1,5 +1,6 @@
-import { useState, useRef, useEffect, useCallback } from 'react'
+import { useState, useRef, useEffect, useCallback, useReducer } from 'react'
 import { sendMessage, healthCheck, fetchCommands, listConversations, getConversation, deleteConversation } from './api'
+import { initialState, reducer, activeChat, canSend, sidebarItems, newChatKey } from './chats'
 import Sidebar from './components/Sidebar'
 import ChatMessage from './components/ChatMessage'
 import ChatInput from './components/ChatInput'
@@ -11,13 +12,14 @@ import './App.css'
 const PHOTO_ONLY_QUESTION = '사진을 보냈어요'
 
 export default function App() {
-  const [messages, setMessages] = useState([])
-  const [isLoading, setIsLoading] = useState(false)
+  // 대화별 메시지와 응답 대기 상태(chats.js). 한 대화가 답을 기다려도 다른 대화는 쓸 수 있다.
+  const [state, dispatch] = useReducer(reducer, undefined, () => initialState())
+  const chat = activeChat(state)
   const [isConnected, setIsConnected] = useState(null)
   const [pendingImages, setPendingImages] = useState([])
-  // 서버가 준 대화 id. 다음 메시지에 실어 보내야 대화가 이어진다.
-  const [conversationId, setConversationId] = useState(null)
   const messagesEndRef = useRef(null)
+  // 대화를 불러오는 사이 사용자가 다른 곳으로 갔으면 늦게 온 결과로 화면을 바꾸지 않는다
+  const openSeq = useRef(0)
   const inputRef = useRef(null)
   const [commands, setCommands] = useState([])
   const [conversations, setConversations] = useState([])
@@ -27,7 +29,7 @@ export default function App() {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [])
 
-  useEffect(() => { scrollToBottom() }, [messages, isLoading, scrollToBottom])
+  useEffect(() => { scrollToBottom() }, [chat.messages, chat.pending, state.activeKey, scrollToBottom])
 
   useEffect(() => { fetchCommands().then(setCommands) }, [])
 
@@ -41,16 +43,26 @@ export default function App() {
     ? { role: 'user', content: m.content, imageCount: m.image_count, timestamp: m.created_at }
     : { role: 'agent', content: m.content, usedTools: m.used_tools, blocks: m.blocks, timestamp: m.created_at }
 
-  const openConversation = async (id) => {
+  const errorMessage = (err) => ({ role: 'error', content: err.message, timestamp: new Date() })
+
+  // item은 sidebarItems가 만든 항목이다. key가 있으면 화면이 이미 들고 있는 대화다
+  // (답을 기다리는 중이거나 아직 못 본 답이 있다). 서버에는 보낸 메시지가 아직 없으니 그대로 연다.
+  const openConversation = async (item) => {
     setSidebarOpen(false)
-    if (id === conversationId || isLoading) return
-    try {
-      const conv = await getConversation(id)
-      setMessages(conv.messages.map(toScreenMessage))
-      setConversationId(id)
+    if (item.active) return
+    const seq = ++openSeq.current
+    if (item.key) {
       setPendingImages([])
+      dispatch({ type: 'opened', key: item.key })
+      return
+    }
+    try {
+      const conv = await getConversation(item.id)
+      if (seq !== openSeq.current) return
+      setPendingImages([])
+      dispatch({ type: 'loaded', id: item.id, messages: conv.messages.map(toScreenMessage) })
     } catch (err) {
-      setMessages(prev => [...prev, { role: 'error', content: err.message, timestamp: new Date() }])
+      if (seq === openSeq.current) dispatch({ type: 'noted', message: errorMessage(err) })
     }
   }
 
@@ -58,10 +70,11 @@ export default function App() {
     if (!window.confirm(`"${conv.title}" 대화를 지울까요? 되돌릴 수 없어요.`)) return
     try {
       await deleteConversation(conv.id)
-      if (conv.id === conversationId) handleClear()
+      if (conv.active) setPendingImages([])
+      dispatch({ type: 'removed', id: conv.id, key: newChatKey() })
       refreshConversations()
     } catch (err) {
-      setMessages(prev => [...prev, { role: 'error', content: err.message, timestamp: new Date() }])
+      dispatch({ type: 'noted', message: errorMessage(err) })
     }
   }
 
@@ -87,7 +100,13 @@ export default function App() {
   }
 
   const handleSend = async (text) => {
+    if (!canSend(state)) return
     if (!text.trim() && pendingImages.length === 0) return
+
+    // 답은 지금 화면이 아니라 보낸 대화에 붙어야 한다. 보낼 때의 대화를 잡아 둔다.
+    const key = state.activeKey
+    const conversationId = chat.id
+    openSeq.current++
 
     const files = pendingImages.map(img => img.file)
     const userMsg = {
@@ -97,14 +116,11 @@ export default function App() {
       timestamp: new Date(),
     }
 
-    setMessages(prev => [...prev, userMsg])
+    dispatch({ type: 'sent', key, message: userMsg })
     setPendingImages([])
-    setIsLoading(true)
 
     try {
       const response = await sendMessage(text.trim() || PHOTO_ONLY_QUESTION, files, conversationId)
-      setConversationId(response.conversation_id)
-      refreshConversations()
       const agentMsg = {
         role: 'agent',
         content: response.answer || '',
@@ -112,11 +128,10 @@ export default function App() {
         blocks: response.blocks || [],
         timestamp: new Date(),
       }
-      setMessages(prev => [...prev, agentMsg])
+      dispatch({ type: 'replied', key, conversationId: response.conversation_id, message: agentMsg })
+      refreshConversations()
     } catch (err) {
-      setMessages(prev => [...prev, { role: 'error', content: err.message, timestamp: new Date() }])
-    } finally {
-      setIsLoading(false)
+      dispatch({ type: 'failed', key, message: errorMessage(err) })
     }
   }
 
@@ -130,18 +145,18 @@ export default function App() {
     }
   }
 
+  // 새 대화. 답을 기다리는 대화는 그대로 두고(사이드바에 남는다) 빈 대화로 옮긴다.
   const handleClear = () => {
-    setMessages([])
+    openSeq.current++
     setPendingImages([])
-    setConversationId(null)
     setSidebarOpen(false)
+    dispatch({ type: 'started', key: newChatKey() })
   }
 
   return (
     <div className="layout">
     <Sidebar
-      conversations={conversations}
-      activeId={conversationId}
+      conversations={sidebarItems(state, conversations)}
       open={sidebarOpen}
       onSelect={openConversation}
       onNew={handleClear}
@@ -152,15 +167,16 @@ export default function App() {
       <Header isConnected={isConnected} onClear={handleClear} onMenu={() => setSidebarOpen(true)} />
 
       <main className="chat-area">
-        {messages.length === 0 && !isLoading ? (
+        {chat.messages.length === 0 && !chat.pending ? (
           <WelcomeScreen onPick={handlePick} />
         ) : (
-          <div className="messages-container">
-            {messages.map((msg, i) => (
+          // 대화를 바꾸면 메시지 컴포넌트를 새로 만든다(같은 자리의 다른 메시지가 상태를 물려받지 않게)
+          <div className="messages-container" key={state.activeKey}>
+            {chat.messages.map((msg, i) => (
               <ChatMessage key={i} message={msg} />
             ))}
 
-            {isLoading && (
+            {chat.pending && (
               <div className="message agent-message">
                 <div className="message-avatar agent-avatar">
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -193,7 +209,7 @@ export default function App() {
         onImageAttach={handleImageAttach}
         pendingImages={pendingImages}
         onRemoveImage={removeImage}
-        disabled={isLoading}
+        disabled={!canSend(state)}
       />
     </div>
     </div>
