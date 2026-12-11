@@ -23,3 +23,8 @@ __pycache__/
 
 # Local data
 vector_store.json
+# Playwright 화면 확인 결과
+.playwright-mcp/
+
+# 로컬 테스트 이미지
+app/vision/*.jpg

@@ -1,0 +1,83 @@
+name: image
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirement.txt
+      # OpenSearch 저장소 테스트는 실제 OpenSearch가 필요해서 뺀다(코드 검색 도구는 꺼져 있다)
+      - run: pytest -q --ignore=test/test_open_search_repository.py
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: web build
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Image tag
+        id: tag
+        run: echo "tag=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          push: false
+          tags: dev-agent:smoke
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke — /health와 채팅 화면
+        run: |
+          # 키는 가짜다. 시작할 때 Gemini를 부르지 않으므로 뜨기만 하면 된다
+          docker run -d --name agent -e GOOGLE_API_KEY=dummy -p 8000:8000 dev-agent:smoke
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8000/health || true)
+            [ "$code" = "200" ] && break
+            sleep 1
+          done
+          [ "$code" = "200" ] || { docker logs agent; exit 1; }
+          curl -s http://localhost:8000/ | grep -q '<div id="root">' || { echo "화면이 안 나와요"; docker logs agent; exit 1; }
+
+      - uses: docker/login-action@v4
+        if: github.event_name == 'push'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v7
+        if: github.event_name == 'push'
+        with:
+          context: .
+          push: true
+          tags: ghcr.io/thekim123/dev-agent:${{ steps.tag.outputs.tag }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

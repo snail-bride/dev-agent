@@ -43,11 +43,16 @@ class GeminiSession:
         self._history: list[types.Content] = []
 
     async def _generate(self) -> LLMTurn:
-        response = await self._client.aio.models.generate_content(
-            model=self._model,
-            contents=self._history,
-            config=self._config,
-        )
+        try:
+            response = await self._client.aio.models.generate_content(
+                model=self._model,
+                contents=self._history,
+                config=self._config,
+            )
+        except Exception:
+            # 실패한 요청의 입력을 기록에서 빼야 다음 메시지가 같은 대화에서 정상으로 이어진다
+            self._history.pop()
+            raise
         candidates = response.candidates or []
         if candidates and candidates[0].content is not None:
             # 모델 응답을 그대로 기록한다. Gemini 3은 thought signature가 빠지면 다음 요청을 거절한다.

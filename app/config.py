@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     max_upload_files: int = 10
 
     cors_origins: str = "http://localhost:3000"
+    web_dist: str | None = None  # 채팅 화면 빌드 폴더. 비우면 web/dist
 
     # 서비스 계정(Keycloak client_credentials). secret은 Secret dev-agent-oidc(키 client-secret)에서 온다
     keycloak_token_url: str = "https://keycloak.hahamomo.com/realms/homelab/protocol/openid-connect/token"

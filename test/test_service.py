@@ -120,3 +120,59 @@ async def test_max_iterations_stops_and_asks_user_keeping_blocks():
     assert f"얼굴 가리기 ×{MAX_ITERATIONS}" in result.answer   # 한 일, label 사용
     assert "더 하려던 일: receipt 도구" in result.answer          # label 없으면 description
     assert "계속할까요?" in result.answer
+
+
+# ---- 대화 이어가기 -------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_conversation_continues_with_same_session_for_same_user():
+    llm = FakeChatLLM([LLMTurn(text="첫 답"), LLMTurn(text="둘째 답")])
+    service = AgentService(llm=llm, registry=ToolRegistry())
+    ctx = ToolContext(user_email="me@x")
+
+    first = await service.answer("안녕", ctx)
+    second = await service.answer("이어서", ctx, first.conversation_id)
+
+    assert second.conversation_id == first.conversation_id
+    assert llm.session.user_messages == ["안녕", "이어서"]
+
+
+@pytest.mark.asyncio
+async def test_other_user_cannot_continue_conversation():
+    llm = FakeChatLLM([LLMTurn(text="a"), LLMTurn(text="b")])
+    service = AgentService(llm=llm, registry=ToolRegistry())
+
+    first = await service.answer("안녕", ToolContext(user_email="me@x"))
+    other = await service.answer("훔쳐보기", ToolContext(user_email="other@x"), first.conversation_id)
+
+    assert other.conversation_id != first.conversation_id
+    assert len(service.conversations) == 2
+
+
+@pytest.mark.asyncio
+async def test_continue_after_max_iterations_answers_pending_calls_with_user_reply():
+    registry = ToolRegistry([_tool("blur", ToolResult(for_llm={}))])
+    turns = [LLMTurn(calls=[ToolCall(name="blur", args={}, id="p")]) for _ in range(MAX_ITERATIONS + 1)]
+    turns.append(LLMTurn(text="이어서 끝냈어요"))
+    llm = FakeChatLLM(turns)
+    service = AgentService(llm=llm, registry=registry)
+
+    stopped = await service.answer("가려줘")
+    resumed = await service.answer("계속해", conversation_id=stopped.conversation_id)
+
+    assert "계속할까요?" in stopped.answer
+    assert resumed.answer == "이어서 끝냈어요"
+    [(call, payload)] = llm.session.tool_results[-1]
+    assert call.id == "p"
+    assert payload["userReply"] == "계속해"
+    assert llm.session.user_messages == ["가려줘"]  # 두 번째는 send_user가 아니라 도구 결과로 갔다
+
+
+@pytest.mark.asyncio
+async def test_failed_conversation_is_discarded():
+    llm = FakeChatLLM([])  # 첫 요청에서 turns가 비어 IndexError
+    service = AgentService(llm=llm, registry=ToolRegistry())
+
+    with pytest.raises(IndexError):
+        await service.answer("안녕")
+    assert len(service.conversations) == 0

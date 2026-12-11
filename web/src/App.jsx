@@ -1,0 +1,134 @@
+import { useState, useRef, useEffect, useCallback } from 'react'
+import { sendMessage, healthCheck } from './api'
+import ChatMessage from './components/ChatMessage'
+import ChatInput from './components/ChatInput'
+import Header from './components/Header'
+import WelcomeScreen from './components/WelcomeScreen'
+import './App.css'
+
+// 사진만 보내고 글을 안 쓴 경우. 에이전트가 무엇을 할지 되묻는다.
+const PHOTO_ONLY_QUESTION = '사진을 보냈어요'
+
+export default function App() {
+  const [messages, setMessages] = useState([])
+  const [isLoading, setIsLoading] = useState(false)
+  const [isConnected, setIsConnected] = useState(null)
+  const [pendingImages, setPendingImages] = useState([])
+  // 서버가 준 대화 id. 다음 메시지에 실어 보내야 대화가 이어진다.
+  const [conversationId, setConversationId] = useState(null)
+  const messagesEndRef = useRef(null)
+
+  const scrollToBottom = useCallback(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [])
+
+  useEffect(() => { scrollToBottom() }, [messages, isLoading, scrollToBottom])
+
+  useEffect(() => {
+    healthCheck().then(setIsConnected)
+    const interval = setInterval(() => healthCheck().then(setIsConnected), 30000)
+    return () => clearInterval(interval)
+  }, [])
+
+  // 사진은 미리 올리지 않고 메시지와 함께 한 번에 보낸다(서버가 바로 각 앱에 넘긴다)
+  const handleImageAttach = (files) => {
+    const newImages = files.map(file => ({ file, previewUrl: URL.createObjectURL(file) }))
+    setPendingImages(prev => [...prev, ...newImages])
+  }
+
+  const removeImage = (index) => {
+    setPendingImages(prev => {
+      const next = [...prev]
+      if (next[index]?.previewUrl) URL.revokeObjectURL(next[index].previewUrl)
+      next.splice(index, 1)
+      return next
+    })
+  }
+
+  const handleSend = async (text) => {
+    if (!text.trim() && pendingImages.length === 0) return
+
+    const files = pendingImages.map(img => img.file)
+    const userMsg = {
+      role: 'user',
+      content: text,
+      imagePreviews: pendingImages.map(img => img.previewUrl),
+      timestamp: new Date(),
+    }
+
+    setMessages(prev => [...prev, userMsg])
+    setPendingImages([])
+    setIsLoading(true)
+
+    try {
+      const response = await sendMessage(text.trim() || PHOTO_ONLY_QUESTION, files, conversationId)
+      setConversationId(response.conversation_id)
+      const agentMsg = {
+        role: 'agent',
+        content: response.answer || '',
+        usedTools: response.used_tools || [],
+        blocks: response.blocks || [],
+        timestamp: new Date(),
+      }
+      setMessages(prev => [...prev, agentMsg])
+    } catch (err) {
+      setMessages(prev => [...prev, { role: 'error', content: err.message, timestamp: new Date() }])
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const handleClear = () => {
+    setMessages([])
+    setPendingImages([])
+    setConversationId(null)
+  }
+
+  return (
+    <div className="app">
+      <Header isConnected={isConnected} onClear={handleClear} />
+
+      <main className="chat-area">
+        {messages.length === 0 && !isLoading ? (
+          <WelcomeScreen />
+        ) : (
+          <div className="messages-container">
+            {messages.map((msg, i) => (
+              <ChatMessage key={i} message={msg} />
+            ))}
+
+            {isLoading && (
+              <div className="message agent-message">
+                <div className="message-avatar agent-avatar">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M12 2a4 4 0 0 1 4 4v2H8V6a4 4 0 0 1 4-4z"/>
+                    <rect x="3" y="8" width="18" height="12" rx="2"/>
+                    <circle cx="9" cy="14" r="1.5"/>
+                    <circle cx="15" cy="14" r="1.5"/>
+                  </svg>
+                </div>
+                <div className="message-body">
+                  <div className="thinking-indicator">
+                    <div className="thinking-dots">
+                      <span></span><span></span><span></span>
+                    </div>
+                    <span className="thinking-text">처리 중...</span>
+                  </div>
+                </div>
+              </div>
+            )}
+            <div ref={messagesEndRef} />
+          </div>
+        )}
+      </main>
+
+      <ChatInput
+        onSend={handleSend}
+        onImageAttach={handleImageAttach}
+        pendingImages={pendingImages}
+        onRemoveImage={removeImage}
+        disabled={isLoading}
+      />
+    </div>
+  )
+}

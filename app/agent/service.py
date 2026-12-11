@@ -11,6 +11,7 @@ import datetime as dt
 import logging
 from collections import Counter
 
+from app.agent.conversations import Conversation, ConversationStore
 from app.agent.dto import ChatResponse
 from app.agent.tools import ToolContext, ToolRegistry, ToolResult
 from app.llm.base import ChatLLM, LLMTurn
@@ -42,17 +43,49 @@ def _user_message(question: str, ctx: ToolContext) -> str:
 
 
 class AgentService:
-    def __init__(self, llm: ChatLLM, registry: ToolRegistry):
+    def __init__(self, llm: ChatLLM, registry: ToolRegistry, conversations: ConversationStore | None = None):
         self.llm = llm
         self.registry = registry
+        self.conversations = conversations or ConversationStore()
 
-    async def answer(self, question: str, ctx: ToolContext | None = None) -> ChatResponse:
+    async def answer(
+            self,
+            question: str,
+            ctx: ToolContext | None = None,
+            conversation_id: str | None = None,
+    ) -> ChatResponse:
         ctx = ctx or ToolContext()
-        session = self.llm.start(_system_prompt(), self.registry.specs())
+        conv = self.conversations.get(conversation_id, ctx.user_email)
+        if conv is None:
+            conv = self.conversations.create(ctx.user_email, self.llm.start(_system_prompt(), self.registry.specs()))
+
+        async with conv.lock:
+            try:
+                response = await self._answer(conv, question, ctx)
+            except Exception:
+                # 도구 호출 중간에 모델 호출이 실패하면 기록이 "호출만 있고 결과가 없는" 상태로 남는다.
+                # 그 기록으로는 다음 요청이 거절되므로 대화를 버린다. 다음 메시지는 새 대화로 시작한다.
+                self.conversations.discard(conv.id)
+                raise
+        response.conversation_id = conv.id
+        return response
+
+    async def _answer(self, conv: Conversation, question: str, ctx: ToolContext) -> ChatResponse:
+        session = conv.session
         blocks: list[dict] = []
         used_tools: list[str] = []
 
-        turn: LLMTurn = await session.send_user(_user_message(question, ctx))
+        if conv.pending_calls:
+            # 지난번에 10회 제한으로 멈추며 실행하지 않은 호출이 있다. 모델은 그 응답을 기다리고 있으므로
+            # "실행하지 않았다"는 결과에 사용자의 답을 실어 보낸다. 모델이 이어 갈지 스스로 정한다.
+            paused = [(call, {"paused": "사용자에게 계속할지 묻느라 실행하지 않았어요",
+                              "userReply": _user_message(question, ctx)})
+                      for call in conv.pending_calls]
+            conv.pending_calls = []
+            turn = await session.send_tool_results(paused)
+        else:
+            turn = await session.send_user(_user_message(question, ctx))
+
         for _ in range(MAX_ITERATIONS):
             if not turn.calls:
                 return ChatResponse(answer=turn.text, blocks=blocks, used_tools=used_tools)
@@ -65,6 +98,7 @@ class AgentService:
                 results.append((call, result.for_llm))
             turn = await session.send_tool_results(results)
 
+        conv.pending_calls = list(turn.calls)
         return self._finish_without_answer(turn, blocks, used_tools)
 
     async def _run_tool(self, name: str, args: dict, ctx: ToolContext) -> ToolResult:

@@ -1,7 +1,9 @@
 def test_agent_endpoint_returns_response_shape(client):
     response = client.post("/agent", data={"question": "안녕?"})
     assert response.status_code == 200
-    assert response.json() == {"answer": "안녕하세요", "blocks": [], "used_tools": []}
+    body = response.json()
+    assert {k: body[k] for k in ("answer", "blocks", "used_tools")} == {"answer": "안녕하세요", "blocks": [], "used_tools": []}
+    assert body["conversation_id"]
 
 
 def test_agent_endpoint_passes_image_count_and_email(client, fake_llm):

@@ -1,0 +1,65 @@
+.welcome {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: 60px 20px;
+  text-align: center;
+}
+
+.welcome-icon {
+  width: 80px;
+  height: 80px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--green-subtle);
+  color: var(--green);
+  border-radius: 20px;
+  border: 1px solid rgba(63, 185, 80, 0.2);
+  margin-bottom: 20px;
+}
+
+.welcome h2 { font-size: 22px; font-weight: 600; margin-bottom: 8px; }
+
+.welcome-desc {
+  font-size: 14px;
+  color: var(--text-secondary);
+  margin-bottom: 32px;
+  max-width: 400px;
+}
+
+.suggestions {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  max-width: 520px;
+  width: 100%;
+}
+
+.suggestion-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  font-size: 13px;
+  color: var(--text-secondary);
+  cursor: default;
+  transition: all 0.15s;
+}
+
+.suggestion-chip:hover {
+  border-color: var(--border-hover);
+  color: var(--text-primary);
+  background: var(--bg-tertiary);
+}
+
+.suggestion-icon { font-size: 16px; flex-shrink: 0; }
+
+@media (max-width: 600px) {
+  .suggestions { grid-template-columns: 1fr; }
+}
