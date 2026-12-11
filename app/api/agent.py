@@ -111,19 +111,28 @@ async def blur_preview(
         request: Request,
         x_forwarded_email: Annotated[str | None, Header()] = None,
 ) -> Response:
-    client = getattr(request.app.state, "blur_client", None)
-    if client is None or not x_forwarded_email:
+    return await proxy_blur_preview(getattr(request.app.state, "blur_client", None), job_id, file_id, x_forwarded_email)
+
+
+async def proxy_blur_preview(client, job_id: str, file_id: str, owner_email: str | None,
+                             extra_headers: dict[str, str] | None = None) -> Response:
+    """blur의 미리보기를 owner_email 본인 자격으로 받아 그대로 내보낸다. 저장하지 않는다.
+
+    공유 링크(/api/s/{token}/images/{i})도 이 함수를 쓴다. 그때 owner_email은 링크를 만든 사람이다.
+    """
+    if client is None or not owner_email:
         raise HTTPException(status_code=404, detail="미리보기를 볼 수 없어요")
     if not (SAFE_ID.match(job_id) and SAFE_ID.match(file_id)):
         raise HTTPException(status_code=404, detail="미리보기를 볼 수 없어요")
+    headers = {"Cache-Control": "no-store", **(extra_headers or {})}
 
     try:
-        job = await client.raw("GET", f"/api/agent/jobs/{job_id}", user_email=x_forwarded_email)
+        job = await client.raw("GET", f"/api/agent/jobs/{job_id}", user_email=owner_email)
         if job.status_code == 404:
             raise HTTPException(status_code=404, detail="만료됐어요. 24시간이 지나면 작업이 지워져요")
         status = next((f.get("status") for f in (job.json().get("files") or []) if str(f.get("id")) == file_id), None)
         preview = await client.raw("GET", f"/api/agent/jobs/{job_id}/files/{file_id}/preview",
-                                   user_email=x_forwarded_email)
+                                   user_email=owner_email)
     except AppError as e:
         raise HTTPException(status_code=503, detail=e.message) from e
 
@@ -132,7 +141,7 @@ async def blur_preview(
     if preview.status_code == 409:
         # 409는 "검출 전"과 "원본을 잃어 다시 올려야 함" 두 경우다. blur의 문구(사용자에게 보여도 되는 한국어)를
         # 그대로 보여 주고, 다시 보기 버튼은 파일이 실제로 처리 중일 때만 띄우게 pending을 알린다.
-        return JSONResponse(status_code=409, headers={"Cache-Control": "no-store"},
+        return JSONResponse(status_code=409, headers=headers,
                             content={"detail": _blur_detail(preview, "아직 처리 중이에요"),
                                      "pending": status in PENDING})
     if preview.status_code != 200:
@@ -141,5 +150,5 @@ async def blur_preview(
         content=preview.content,
         media_type=preview.headers.get("content-type", "image/jpeg"),
         # 상태에 따라 화면이 "자동 모자이크(확인 전)" 또는 "확인됨"을 표시한다
-        headers={"Cache-Control": "no-store", "X-Review-Status": status or "unknown"},
+        headers={**headers, "X-Review-Status": status or "unknown"},
     )

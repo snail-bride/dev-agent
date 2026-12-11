@@ -5,7 +5,8 @@ import { previewShare, createShare } from '../api'
 import './Share.css'
 
 // 답 하나로 공유 링크 만들기. 링크를 만들기 전에 바깥 사람에게 보일 내용을 서버가 거른 그대로 보여 준다
-// (사진, 홈랩 화면 링크, SQL은 빠진다). 만든 뒤에는 주소를 복사하거나 휴대폰 공유 창으로 보낸다.
+// (홈랩 화면 링크, SQL은 빠진다). 만든 뒤에는 주소를 복사하거나 휴대폰 공유 창으로 보낸다.
+// 모자이크 사진은 저장하지 않고 볼 때마다 blur에서 받아서, blur가 지우는 24시간 뒤에는 링크에서 빠진다.
 
 const DAYS = [
   { value: 1, label: '1일' },
@@ -54,6 +55,8 @@ export default function ShareDialog({ messageId, onClose, onCreated }) {
     }
   }
 
+  const hasImage = preview?.blocks?.some(b => b.type === 'image')
+
   const send = () => navigator.share({ title: '하모하모', url }).catch(() => {})
 
   return (
@@ -79,7 +82,12 @@ export default function ShareDialog({ messageId, onClose, onCreated }) {
             </>
           )}
         </div>
-        <div className="share-note">사진, 홈랩 화면 링크, 계산에 쓴 SQL은 넣지 않아요.</div>
+        {hasImage && (
+          <p className="share-warning">
+            모자이크 사진은 24시간 뒤에 링크에서 사라져요. 자동 모자이크(확인 전)는 얼굴을 놓쳤을 수 있으니 위에서 한 번 더 봐 주세요.
+          </p>
+        )}
+        <div className="share-note">홈랩 화면 링크와 계산에 쓴 SQL은 넣지 않아요.</div>
 
         {error && <div className="share-error">{error}</div>}
 

@@ -18,7 +18,8 @@ OTHER = {"X-Forwarded-Email": "other@x"}
 CHART = {"type": "chart", "kind": "line", "title": "온습도", "unit": "°C", "link": "https://climate.hahamomo.com/v/1",
          "series": [{"name": "거실", "style": "solid", "points": [{"t": "2026-12-11T00:00:00+09:00", "v": 22.4}]}]}
 TABLE = {"type": "table", "title": "12월", "columns": ["가게", "금액"], "rows": [["편의점", 3200]], "sql": "SELECT 1"}
-IMAGE = {"type": "image", "src": "/blur/jobs/j/files/f/preview", "caption": "모자이크"}
+IMAGE = {"type": "image", "src": "/blur/jobs/j1/files/f1/preview", "caption": "모자이크",
+         "link": "https://blur.hahamomo.com/review/j1", "linkLabel": "확인 화면"}
 LINK = {"type": "link", "title": "확인 화면", "url": "https://blur.hahamomo.com/review/j", "description": ""}
 
 
@@ -41,11 +42,13 @@ async def _answer(repo, owner="me@x", conv_id="c1", blocks=None) -> int:
     return agent.id
 
 
-def test_snapshot_keeps_only_chart_and_table_without_private_fields():
-    out = snapshot_blocks([CHART, TABLE, IMAGE, LINK, {"type": "future"}])
-    assert [b["type"] for b in out] == ["chart", "table"]
+def test_snapshot_keeps_chart_table_image_without_private_fields():
+    odd_image = {"type": "image", "src": "https://elsewhere/x.jpg"}
+    out = snapshot_blocks([CHART, TABLE, IMAGE, LINK, odd_image, {"type": "future"}])
+    assert [b["type"] for b in out] == ["chart", "table", "image"]
     assert "link" not in out[0] and out[0]["series"] == CHART["series"]
     assert "sql" not in out[1] and out[1]["rows"] == TABLE["rows"]
+    assert out[2] == {"type": "image", "src": IMAGE["src"], "caption": "모자이크"}  # 사진은 경로만, 확인 화면 링크 없음
     assert "link" in CHART and "sql" in TABLE  # 원본 메시지는 그대로다
 
 
@@ -54,7 +57,8 @@ async def test_create_list_open_revoke(client, repo):
     mid = await _answer(repo)
 
     preview = client.post("/shares/preview", json={"message_id": mid}, headers=ME).json()
-    assert preview["question"] == "온습도 보여줘" and [b["type"] for b in preview["blocks"]] == ["chart", "table"]
+    assert preview["question"] == "온습도 보여줘" and [b["type"] for b in preview["blocks"]] == ["chart", "table", "image"]
+    assert preview["blocks"][2]["src"] == IMAGE["src"]  # 미리보기는 본인이라 원래 경로로 본다
     assert await repo.list_shares("me@x") == []  # 미리보기는 저장하지 않는다
 
     res = client.post("/shares", json={"message_id": mid}, headers=ME)
@@ -73,8 +77,10 @@ async def test_create_list_open_revoke(client, repo):
     assert public.status_code == 200
     assert public.headers["cache-control"] == "no-store" and "noindex" in public.headers["x-robots-tag"]
     body = public.json()
-    assert body["content"] == "거실은 22.4도예요" and [b["type"] for b in body["blocks"]] == ["chart", "table"]
+    assert body["content"] == "거실은 22.4도예요" and [b["type"] for b in body["blocks"]] == ["chart", "table", "image"]
+    assert body["blocks"][2] == {"type": "image", "caption": "모자이크", "src": f"/api/s/{token}/images/2"}
     assert set(body) == {"question", "content", "blocks", "answered_at", "expires_at"}  # 주인, 대화 id는 안 나간다
+    assert "me@x" not in public.text and "/blur/" not in public.text
 
     assert client.delete(f"/shares/{token}", headers=OTHER).status_code == 404  # 남의 링크는 못 끊는다
     assert client.get(f"/api/s/{token}").status_code == 200
@@ -151,3 +157,46 @@ def test_chat_response_carries_message_id_for_sharing(client):
     assert isinstance(res["message_id"], int)
     conv = client.get(f"/conversations/{res['conversation_id']}", headers=ME).json()
     assert conv["messages"][-1]["id"] == res["message_id"]
+
+
+@pytest.mark.asyncio
+async def test_shared_image_comes_from_blur_as_owner(client, repo):
+    from test.agent_test import _blur_client
+    mid = await _answer(repo)
+    token = client.post("/shares", json={"message_id": mid}, headers=ME).json()["token"]
+    blur, seen = _blur_client({
+        "/api/agent/jobs/j1": (200, {"files": [{"id": "f1", "status": "needs_review"}]}),
+        "/api/agent/jobs/j1/files/f1/preview": (200, b"\xff\xd8jpeg"),
+    })
+    app.state.blur_client = blur
+    try:
+        res = client.get(f"/api/s/{token}/images/2")  # 로그인 헤더 없음
+        assert res.status_code == 200 and res.content == b"\xff\xd8jpeg"
+        assert res.headers["x-review-status"] == "needs_review"  # 화면이 "확인 전"을 표시한다
+        assert res.headers["cache-control"] == "no-store" and "noindex" in res.headers["x-robots-tag"]
+        assert seen and all(r.headers["X-Agent-User"] == "me@x" for r in seen)  # 링크 만든 사람 자격
+
+        # 사진이 아닌 블록, 없는 순번, 끊긴 링크는 blur에 묻지 않고 404
+        n = len(seen)
+        assert client.get(f"/api/s/{token}/images/0").status_code == 404
+        assert client.get(f"/api/s/{token}/images/9").status_code == 404
+        assert client.get(f"/api/s/{token}/images/-1").status_code == 404
+        client.delete(f"/shares/{token}", headers=ME)
+        assert client.get(f"/api/s/{token}/images/2").status_code == 404
+        assert len(seen) == n
+    finally:
+        app.state.blur_client = None
+
+
+@pytest.mark.asyncio
+async def test_shared_image_after_blur_expired(client, repo):
+    from test.agent_test import _blur_client
+    mid = await _answer(repo)
+    token = client.post("/shares", json={"message_id": mid}, headers=ME).json()["token"]
+    app.state.blur_client, _ = _blur_client({"/api/agent/jobs/j1": (404, {"detail": "없음"})})
+    try:
+        res = client.get(f"/api/s/{token}/images/2")
+        assert res.status_code == 404 and "24시간" in res.json()["detail"]
+        assert client.get(f"/api/s/{token}").status_code == 200  # 글과 차트는 그대로 보인다
+    finally:
+        app.state.blur_client = None
