@@ -137,3 +137,38 @@
   font-size: 11px;
   color: var(--text-muted);
 }
+
+/* 자주 쓰는 버튼 */
+.quick-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.quick-action {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 5px 10px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  color: var(--text-secondary);
+  font-size: 12px; font-family: inherit;
+  cursor: pointer;
+}
+.quick-action:hover:not(:disabled) { border-color: var(--accent); color: var(--text-primary); }
+.quick-action:disabled { opacity: 0.5; cursor: default; }
+
+/* / 명령어 자동완성 */
+.command-suggestions {
+  display: flex; flex-direction: column;
+  margin-bottom: 8px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.command-suggestion {
+  display: flex; gap: 10px; align-items: baseline;
+  padding: 8px 12px;
+  background: none; border: none; text-align: left;
+  color: var(--text-secondary); font-size: 13px; font-family: inherit;
+  cursor: pointer;
+}
+.command-suggestion:hover { background: var(--bg-tertiary); color: var(--text-primary); }
+.command-suggestion code { color: var(--accent); white-space: nowrap; }
+.command-suggestion.off { opacity: 0.55; }

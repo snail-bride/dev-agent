@@ -109,6 +109,10 @@ class GeminiSession:
         ]))
         self._history.append(types.Content(role="model", parts=[types.Part.from_text(text=reply)]))
 
+    def record_exchange(self, user_text: str, reply: str) -> None:
+        self._history.append(types.Content(role="user", parts=[types.Part.from_text(text=user_text)]))
+        self._history.append(types.Content(role="model", parts=[types.Part.from_text(text=reply)]))
+
     async def send_user(self, text: str) -> LLMTurn:
         self._history.append(types.Content(role="user", parts=[types.Part.from_text(text=text)]))
         return await self._generate()

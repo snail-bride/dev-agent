@@ -24,3 +24,10 @@ def test_agent_endpoint_rejects_non_image(client):
         files=[("files", ("a.txt", b"hello", "text/plain"))],
     )
     assert response.status_code == 415
+
+
+def test_commands_endpoint_lists_commands(client):
+    body = client.get("/commands").json()
+    names = [c["name"] for c in body]
+    assert names[:4] == ["/가리기", "/영수증", "/온습도", "/조회"]
+    assert all(c["enabled"] is False for c in body[:4])  # 테스트 클라이언트에는 도구가 없다

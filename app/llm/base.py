@@ -53,6 +53,10 @@ class ChatSession(Protocol):
         """
         ...
 
+    def record_exchange(self, user_text: str, reply: str) -> None:
+        """모델을 부르지 않은 한 번의 주고받음(채팅 명령어)을 기록에만 남긴다."""
+        ...
+
 
 class ChatLLM(Protocol):
     def start(self, system: str, tools: list[ToolSpec]) -> ChatSession: ...

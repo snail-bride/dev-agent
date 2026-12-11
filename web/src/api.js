@@ -25,6 +25,15 @@ export async function sendMessage(question, files = [], conversationId = null) {
   return res.json()
 }
 
+export async function fetchCommands() {
+  try {
+    const res = await fetch('/commands')
+    return res.ok ? res.json() : []
+  } catch {
+    return []
+  }
+}
+
 export async function healthCheck() {
   try {
     const res = await fetch('/health')

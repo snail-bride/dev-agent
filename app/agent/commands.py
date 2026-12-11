@@ -1,0 +1,142 @@
+"""채팅 명령어(/로 시작). LLM을 부르지 않고 도구를 바로 실행한다(2026-12-11 사용자 결정).
+
+정해진 작업은 명령어로, 정할 수 없는 질문만 LLM으로 보낸다. 무료 등급 하루 호출 수를 쓰지 않고,
+영수증 조회는 우리가 쓴 SQL을 실행하므로 LLM이 만든 SQL의 위험과 틀린 답 문제가 없다.
+화면의 버튼은 이 명령어를 대신 보내 줄 뿐이라 두 경로가 늘 똑같이 동작한다.
+"""
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+
+from app.agent.tools import ToolContext, ToolRegistry, ToolResult
+
+
+@dataclass(frozen=True)
+class Command:
+    names: tuple[str, ...]       # 첫 이름이 대표, 나머지는 별칭
+    usage: str
+    description: str
+    run: Callable[[list[str], ToolContext, ToolRegistry], Awaitable[ToolResult]]
+
+
+# ---- /조회: 정해 둔 영수증 조회 ----------------------------------------------
+# current_date는 DB 시간대 기준이다. 자정 무렵 몇 시간은 한국 날짜와 하루 어긋날 수 있다.
+THIS_MONTH = "date >= date_trunc('month', current_date)"
+RECEIPT_PRESETS: dict[str, tuple[str, str]] = {
+    "이번달": ("이번 달 합계",
+              f'SELECT count(*) AS "영수증", sum(total) AS "합계" FROM my_receipts WHERE {THIS_MONTH}'),
+    "가게별": ("이번 달 가게별 합계",
+              f'SELECT store AS "가게", count(*) AS "횟수", sum(total) AS "합계" FROM my_receipts '
+              f'WHERE {THIS_MONTH} GROUP BY store ORDER BY 3 DESC'),
+    "월별": ("최근 3개월 월별 합계",
+            'SELECT to_char(date_trunc(\'month\', date), \'YYYY-MM\') AS "월", count(*) AS "영수증", '
+            'sum(total) AS "합계" FROM my_receipts '
+            "WHERE date >= date_trunc('month', current_date) - interval '2 months' GROUP BY 1 ORDER BY 1"),
+    "품목": ("이번 달 많이 산 품목 Top 10",
+            f'SELECT name AS "품목", sum(qty) AS "수량", sum(amount) AS "금액" FROM my_receipt_items '
+            f'WHERE {THIS_MONTH} GROUP BY name ORDER BY 3 DESC LIMIT 10'),
+}
+PRESET_ALIASES = {"이번달": "이번달", "이번": "이번달", "합계": "이번달", "가게": "가게별", "가게별": "가게별",
+                  "월별": "월별", "월": "월별", "품목": "품목", "품목별": "품목", "top": "품목"}
+
+
+async def _query(args: list[str], ctx: ToolContext, registry: ToolRegistry) -> ToolResult:
+    key = PRESET_ALIASES.get(args[0].lower() if args else "이번달")
+    if key is None:
+        return ToolResult(for_llm={}, reply=f"/조회 뒤에는 {', '.join(RECEIPT_PRESETS)} 중 하나를 써 주세요.")
+    title, sql = RECEIPT_PRESETS[key]
+    result = await registry.run("receipt_query", {"sql": sql}, ctx)
+    for b in result.blocks:
+        if b.get("type") == "table":
+            b["title"] = title
+    if "error" in result.for_llm:
+        return ToolResult(for_llm={}, reply=result.for_llm["error"])
+    return ToolResult(for_llm={}, blocks=result.blocks,
+                      reply=f"{title} 결과예요." if result.for_llm.get("rowCount") else f"{title}: 확인한 영수증이 없어요.")
+
+
+# ---- /온습도 ---------------------------------------------------------------
+RANGE_ALIASES = {"30분": "30m", "1시간": "1h", "3시간": "3h", "6시간": "6h", "하루": "24h", "오늘": "24h",
+                 "24시간": "24h", "일주일": "7d", "1주": "7d", "7일": "7d", "한달": "30d", "30일": "30d"}
+RANGES = {"30m", "1h", "3h", "6h", "24h", "7d", "30d"}
+
+
+async def _climate(args: list[str], ctx: ToolContext, registry: ToolRegistry) -> ToolResult:
+    if args and args[0] in ("지금", "now", "현재"):
+        result = await registry.run("climate", {"kind": "now"}, ctx)
+        return _with_default_reply(result, "지금 온습도예요.")
+    rng, rooms = "24h", []
+    for a in args:
+        if a.lower() in RANGES:
+            rng = a.lower()
+        elif a in RANGE_ALIASES:
+            rng = RANGE_ALIASES[a]
+        else:
+            rooms.append(a)
+    call = {"kind": "series", "range": rng}
+    if rooms:
+        call["rooms"] = rooms
+    result = await registry.run("climate", call, ctx)
+    return _with_default_reply(result, "온습도 추이예요.")
+
+
+# ---- /가리기, /영수증 --------------------------------------------------------
+async def _blur(args: list[str], ctx: ToolContext, registry: ToolRegistry) -> ToolResult:
+    return _with_default_reply(await registry.run("blur", {}, ctx), "얼굴 가리기 작업을 만들었어요.")
+
+
+async def _receipt(args: list[str], ctx: ToolContext, registry: ToolRegistry) -> ToolResult:
+    return _with_default_reply(await registry.run("receipt", {}, ctx), "영수증을 읽었어요.")
+
+
+def _with_default_reply(result: ToolResult, default: str) -> ToolResult:
+    # 명령어는 모델이 답을 쓰지 않으므로, 도구가 실패했으면 그 이유를 그대로 답으로 쓴다
+    if result.reply:
+        return result
+    error = result.for_llm.get("error")
+    failed = result.for_llm.get("failed")
+    if error:
+        return ToolResult(for_llm={}, blocks=result.blocks, reply=error)
+    if failed:
+        return ToolResult(for_llm={}, blocks=result.blocks, reply="일부를 처리하지 못했어요: " + "; ".join(failed))
+    return ToolResult(for_llm={}, blocks=result.blocks, reply=default)
+
+
+COMMANDS: list[Command] = [
+    Command(("가리기", "blur"), "/가리기 (사진 첨부)", "사진 속 얼굴을 가리는 작업을 만들어요", _blur),
+    Command(("영수증", "receipt"), "/영수증 (사진 첨부)", "영수증 사진을 읽어 가계부에 넣을 준비를 해요", _receipt),
+    Command(("온습도", "climate"), "/온습도 [지금|하루|일주일|한달] [방 이름…]", "집 온습도를 보여 줘요. 기본은 오늘 추이", _climate),
+    Command(("조회", "query"), "/조회 [이번달|가게별|월별|품목]", "확인한 영수증을 정해 둔 방식으로 조회해요", _query),
+]
+_TOOL_OF = {"가리기": "blur", "영수증": "receipt", "온습도": "climate", "조회": "receipt_query"}
+
+
+def help_text(registry: ToolRegistry) -> str:
+    lines = ["쓸 수 있는 명령어예요. 명령어가 아닌 질문은 AI가 답해요."]
+    for c in COMMANDS:
+        off = "" if _TOOL_OF[c.names[0]] in registry.names() else " (지금은 꺼져 있어요)"
+        lines.append(f"- `{c.usage}`: {c.description}{off}")
+    return "\n".join(lines)
+
+
+def find(name: str) -> Command | None:
+    name = name.lower()
+    return next((c for c in COMMANDS if name in c.names), None)
+
+
+async def run_command(text: str, ctx: ToolContext, registry: ToolRegistry) -> tuple[str, ToolResult]:
+    """'/이름 인자…'를 실행한다. (실행한 도구 이름 또는 help/unknown, 결과)를 돌려준다. reply는 늘 채워져 있다."""
+    parts = text[1:].split()
+    if not parts:
+        return "help", ToolResult(for_llm={}, reply=help_text(registry))
+    name, *args = parts
+    if name.lower() in ("도움말", "help", "?"):
+        return "help", ToolResult(for_llm={}, reply=help_text(registry))
+    command = find(name)
+    if command is None:
+        return "unknown", ToolResult(for_llm={}, reply=f"/{name} 명령어는 없어요.\n\n" + help_text(registry))
+    tool = _TOOL_OF[command.names[0]]
+    if tool not in registry.names():
+        return "unknown", ToolResult(for_llm={}, reply="이 기능은 지금 꺼져 있어요.")
+    return tool, await command.run(args, ctx, registry)

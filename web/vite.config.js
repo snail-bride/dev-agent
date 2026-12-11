@@ -8,6 +8,7 @@ export default defineConfig({
     proxy: {
       '/agent': 'http://localhost:8000',
       '/health': 'http://localhost:8000',
+      '/commands': 'http://localhost:8000',
     },
   },
 })

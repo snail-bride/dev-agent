@@ -2,7 +2,16 @@ import { forwardRef, useImperativeHandle, useState, useRef, useCallback } from '
 import './ChatInput.css'
 
 // 시작 화면의 예시 버튼이 입력창에 문장을 넣고 사진 고르는 창을 열 수 있게 ref로 연다
-const ChatInput = forwardRef(function ChatInput({ onSend, onImageAttach, pendingImages, onRemoveImage, disabled }, ref) {
+// 자주 쓰는 것만 버튼으로 둔다(2026-12-11 사용자 결정). 버튼은 명령어를 대신 보내 줄 뿐이다.
+// 사진이 필요한 버튼은 바로 보내지 않고 명령어를 넣은 뒤 사진 고르는 창을 연다.
+export const QUICK_ACTIONS = [
+  { icon: '\uD83D\uDE36', label: '얼굴 가리기', text: '/가리기', needsPhoto: true },
+  { icon: '\uD83E\uDDFE', label: '영수증 정리', text: '/영수증', needsPhoto: true },
+  { icon: '\uD83C\uDF21\uFE0F', label: '온습도', text: '/온습도' },
+  { icon: '\uD83D\uDCB0', label: '이번 달 합계', text: '/조회 이번달' },
+]
+
+const ChatInput = forwardRef(function ChatInput({ onSend, onImageAttach, pendingImages, onRemoveImage, onQuick, commands = [], disabled }, ref) {
   const [text, setText] = useState('')
   const textareaRef = useRef(null)
   const fileInputRef = useRef(null)
@@ -25,7 +34,21 @@ const ChatInput = forwardRef(function ChatInput({ onSend, onImageAttach, pending
     if (textareaRef.current) textareaRef.current.style.height = 'auto'
   }, [text, pendingImages, disabled, onSend])
 
+  // '/'로 시작하고 아직 띄어쓰기 전이면 명령어 목록을 보여 준다
+  const slashQuery = /^\/\S*$/.test(text) ? text.toLowerCase() : null
+  const suggestions = slashQuery === null ? [] : commands.filter(c => c.name.toLowerCase().startsWith(slashQuery))
+
+  const chooseCommand = (c) => {
+    setText(c.name + ' ')
+    textareaRef.current?.focus()
+  }
+
   const handleKeyDown = (e) => {
+    if (e.key === 'Tab' && suggestions.length > 0) {
+      e.preventDefault()
+      chooseCommand(suggestions[0])
+      return
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
       handleSubmit()
@@ -68,6 +91,26 @@ const ChatInput = forwardRef(function ChatInput({ onSend, onImageAttach, pending
         </div>
       )}
 
+      <div className="quick-actions">
+        {QUICK_ACTIONS.map(a => (
+          <button key={a.text} type="button" className="quick-action" disabled={disabled} onClick={() => onQuick(a)}>
+            <span>{a.icon}</span>{a.label}
+          </button>
+        ))}
+      </div>
+
+      {suggestions.length > 0 && (
+        <div className="command-suggestions" role="listbox">
+          {suggestions.map(c => (
+            <button key={c.name} type="button" className={`command-suggestion ${c.enabled ? '' : 'off'}`}
+                    onMouseDown={e => { e.preventDefault(); chooseCommand(c) }}>
+              <code>{c.usage}</code>
+              <span>{c.description}{c.enabled ? '' : ' (꺼져 있어요)'}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className="input-row" onDrop={handleDrop} onDragOver={e => e.preventDefault()}>
         <button className="attach-btn" onClick={() => fileInputRef.current?.click()} disabled={disabled} title="이미지 첨부">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -81,7 +124,7 @@ const ChatInput = forwardRef(function ChatInput({ onSend, onImageAttach, pending
           value={text}
           onChange={handleTextChange}
           onKeyDown={handleKeyDown}
-          placeholder="예: 이 사진 얼굴 가려줘, 이번 달 영수증 합계, 어제 거실 습도"
+          placeholder="무엇이든 물어보세요. 명령어는 / 로 시작해요"
           rows={1}
           disabled={disabled}
         />
@@ -98,7 +141,7 @@ const ChatInput = forwardRef(function ChatInput({ onSend, onImageAttach, pending
       </div>
 
       <div className="input-footer">
-        <span>Enter로 전송 · Shift+Enter로 줄바꿈</span>
+        <span>Enter로 전송 · Shift+Enter로 줄바꿈 · /도움말로 명령어 보기 · Tab으로 명령어 고르기</span>
       </div>
     </div>
   )

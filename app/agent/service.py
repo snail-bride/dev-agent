@@ -11,6 +11,7 @@ import datetime as dt
 import logging
 from collections import Counter
 
+from app.agent import commands
 from app.agent.conversations import Conversation, ConversationStore
 from app.agent.dto import ChatResponse
 from app.agent.tools import ToolContext, ToolRegistry, ToolResult
@@ -61,7 +62,10 @@ class AgentService:
 
         async with conv.lock:
             try:
-                response = await self._answer(conv, question, ctx)
+                if question.lstrip().startswith("/"):
+                    response = await self._command(conv, question.strip(), ctx)
+                else:
+                    response = await self._answer(conv, question, ctx)
             except Exception:
                 # 도구 호출 중간에 모델 호출이 실패하면 기록이 "호출만 있고 결과가 없는" 상태로 남는다.
                 # 그 기록으로는 다음 요청이 거절되므로 대화를 버린다. 다음 메시지는 새 대화로 시작한다.
@@ -69,6 +73,18 @@ class AgentService:
                 raise
         response.conversation_id = conv.id
         return response
+
+    async def _command(self, conv: Conversation, text: str, ctx: ToolContext) -> ChatResponse:
+        """채팅 명령어: 모델을 부르지 않는다. 기록에는 남겨서 이어지는 자유 질문이 흐름을 알게 한다."""
+        name, result = await commands.run_command(text, ctx, self.registry)
+        if conv.pending_calls:
+            # 10회 제한으로 멈춘 호출에는 응답이 있어야 기록이 이어진다
+            conv.session.record_tool_results(
+                [(c, {"paused": "사용자가 다른 명령을 실행했어요"}) for c in conv.pending_calls], "멈춘 작업은 건너뛰었어요.")
+            conv.pending_calls = []
+        conv.session.record_exchange(_user_message(text, ctx), result.reply or "")
+        used = [] if name in ("help", "unknown") else [name]
+        return ChatResponse(answer=result.reply or "", blocks=result.blocks, used_tools=used)
 
     async def _answer(self, conv: Conversation, question: str, ctx: ToolContext) -> ChatResponse:
         session = conv.session

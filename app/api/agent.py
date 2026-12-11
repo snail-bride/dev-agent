@@ -2,6 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile
 
+from app.agent import commands
 from app.agent.dto import ChatResponse
 from app.agent.service import AgentService
 from app.agent.tools import Attachment, ToolContext
@@ -37,3 +38,13 @@ async def agent(
 
     ctx = ToolContext(user_email=x_forwarded_email, attachments=attachments)
     return await service.answer(question, ctx, conversation_id)
+
+
+@router.get("/commands", summary="채팅 명령어 목록(화면의 / 자동완성용)")
+async def list_commands(service: AgentService = Depends(get_agent_service)) -> list[dict]:
+    enabled = set(service.registry.names())
+    return [
+        {"name": "/" + c.names[0], "usage": c.usage, "description": c.description,
+         "enabled": commands._TOOL_OF[c.names[0]] in enabled}
+        for c in commands.COMMANDS
+    ] + [{"name": "/도움말", "usage": "/도움말", "description": "명령어 목록을 보여 줘요", "enabled": True}]

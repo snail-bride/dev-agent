@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
-import { sendMessage, healthCheck } from './api'
+import { sendMessage, healthCheck, fetchCommands } from './api'
 import ChatMessage from './components/ChatMessage'
 import ChatInput from './components/ChatInput'
 import Header from './components/Header'
@@ -18,12 +18,15 @@ export default function App() {
   const [conversationId, setConversationId] = useState(null)
   const messagesEndRef = useRef(null)
   const inputRef = useRef(null)
+  const [commands, setCommands] = useState([])
 
   const scrollToBottom = useCallback(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [])
 
   useEffect(() => { scrollToBottom() }, [messages, isLoading, scrollToBottom])
+
+  useEffect(() => { fetchCommands().then(setCommands) }, [])
 
   useEffect(() => {
     healthCheck().then(setIsConnected)
@@ -135,6 +138,8 @@ export default function App() {
 
       <ChatInput
         ref={inputRef}
+        onQuick={handlePick}
+        commands={commands}
         onSend={handleSend}
         onImageAttach={handleImageAttach}
         pendingImages={pendingImages}

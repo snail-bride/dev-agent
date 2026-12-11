@@ -143,6 +143,7 @@ class FakeSession:
         self.user_messages = []
         self.tool_results = []
         self.recorded = []
+        self.exchanges = []
 
     async def send_user(self, text):
         self.user_messages.append(text)
@@ -154,6 +155,9 @@ class FakeSession:
 
     def record_tool_results(self, results, reply):
         self.recorded.append((results, reply))
+
+    def record_exchange(self, user_text, reply):
+        self.exchanges.append((user_text, reply))
 
 
 class FakeChatLLM:
