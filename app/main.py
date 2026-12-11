@@ -12,7 +12,7 @@ from app.agent.conversations import MemoryConversationRepo
 from app.agent.conversations_pg import PostgresConversationRepo
 from app.agent.service import AgentService
 from app.agent.tools import ToolRegistry
-from app.api import agent, health
+from app.api import agent, health, shares
 from app.api.exception_handler import generic_exception_handler
 from app.config import Settings, settings
 from app.llm.factory import create_chat_llm
@@ -93,9 +93,11 @@ app.add_exception_handler(Exception, generic_exception_handler)
 
 app.include_router(health.router)
 app.include_router(agent.router)
+app.include_router(shares.router)
 
 # 채팅 화면(web/ 빌드 결과). API와 같은 주소에서 내보내야 oauth2-proxy 하나로 로그인과 X-Forwarded-Email이 이어진다.
 # 라우터보다 뒤에 둬야 /agent, /health가 먼저 잡힌다.
 WEB_DIST = Path(settings.web_dist) if settings.web_dist else Path(__file__).resolve().parent.parent / "web" / "dist"
+app.state.web_dist = WEB_DIST  # 공유 화면(/s/{token})도 같은 index.html을 내보낸다
 if WEB_DIST.is_dir():
     app.mount("/", StaticFiles(directory=WEB_DIST, html=True), name="web")

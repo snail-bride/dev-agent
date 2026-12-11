@@ -1,10 +1,11 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
-import { sendMessage, healthCheck, fetchCommands, listConversations, getConversation, deleteConversation } from './api'
+import { sendMessage, healthCheck, fetchCommands, listConversations, getConversation, deleteConversation, listShares, revokeShare } from './api'
 import Sidebar from './components/Sidebar'
 import ChatMessage from './components/ChatMessage'
 import ChatInput from './components/ChatInput'
 import Header from './components/Header'
 import WelcomeScreen from './components/WelcomeScreen'
+import ShareDialog from './components/ShareDialog'
 import './App.css'
 
 // 사진만 보내고 글을 안 쓴 경우. 에이전트가 무엇을 할지 되묻는다.
@@ -22,6 +23,9 @@ export default function App() {
   const [commands, setCommands] = useState([])
   const [conversations, setConversations] = useState([])
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [shares, setShares] = useState([])
+  // 공유 창을 연 답의 message_id. null이면 닫혀 있다.
+  const [shareTarget, setShareTarget] = useState(null)
 
   const scrollToBottom = useCallback(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -36,10 +40,25 @@ export default function App() {
   }, [])
   useEffect(() => { refreshConversations() }, [refreshConversations])
 
+  const refreshShares = useCallback(() => {
+    listShares().then(setShares).catch(() => {})
+  }, [])
+  useEffect(() => { refreshShares() }, [refreshShares])
+
+  const handleRevoke = async (share) => {
+    if (!window.confirm('이 링크를 끊을까요? 받은 사람은 더 이상 볼 수 없어요.')) return
+    try {
+      await revokeShare(share.token)
+    } catch (err) {
+      setMessages(prev => [...prev, { role: 'error', content: err.message, timestamp: new Date() }])
+    }
+    refreshShares()
+  }
+
   // 저장된 메시지를 화면 메시지 모양으로 바꾼다. 사진은 저장하지 않아 장수만 보여 준다.
   const toScreenMessage = (m) => m.role === 'user'
     ? { role: 'user', content: m.content, imageCount: m.image_count, timestamp: m.created_at }
-    : { role: 'agent', content: m.content, usedTools: m.used_tools, blocks: m.blocks, timestamp: m.created_at }
+    : { role: 'agent', content: m.content, usedTools: m.used_tools, blocks: m.blocks, timestamp: m.created_at, messageId: m.id }
 
   const openConversation = async (id) => {
     setSidebarOpen(false)
@@ -60,6 +79,7 @@ export default function App() {
       await deleteConversation(conv.id)
       if (conv.id === conversationId) handleClear()
       refreshConversations()
+      refreshShares() // 대화를 지우면 그 대화의 링크도 사라진다
     } catch (err) {
       setMessages(prev => [...prev, { role: 'error', content: err.message, timestamp: new Date() }])
     }
@@ -110,6 +130,7 @@ export default function App() {
         content: response.answer || '',
         usedTools: response.used_tools || [],
         blocks: response.blocks || [],
+        messageId: response.message_id,
         timestamp: new Date(),
       }
       setMessages(prev => [...prev, agentMsg])
@@ -147,6 +168,8 @@ export default function App() {
       onNew={handleClear}
       onDelete={removeConversation}
       onClose={() => setSidebarOpen(false)}
+      shares={shares}
+      onRevoke={handleRevoke}
     />
     <div className="app">
       <Header isConnected={isConnected} onClear={handleClear} onMenu={() => setSidebarOpen(true)} />
@@ -157,7 +180,7 @@ export default function App() {
         ) : (
           <div className="messages-container">
             {messages.map((msg, i) => (
-              <ChatMessage key={i} message={msg} />
+              <ChatMessage key={i} message={msg} onShare={setShareTarget} />
             ))}
 
             {isLoading && (
@@ -196,6 +219,9 @@ export default function App() {
         disabled={isLoading}
       />
     </div>
+    {shareTarget && (
+      <ShareDialog messageId={shareTarget} onClose={() => setShareTarget(null)} onCreated={refreshShares} />
+    )}
     </div>
   )
 }
