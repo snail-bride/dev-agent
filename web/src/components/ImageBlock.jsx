@@ -26,8 +26,13 @@ export default function ImageBlock({ block }) {
           return
         }
         let detail = '사진을 불러오지 못했어요'
-        try { detail = (await res.json()).detail || detail } catch { /* 본문이 JSON이 아님 */ }
-        if (!cancelled) setState({ phase: res.status === 409 ? 'pending' : 'error', detail })
+        let pending = false
+        try {
+          const body = await res.json()
+          detail = body.detail || detail
+          pending = body.pending === true  // 409 중 실제로 처리 중일 때만 "다시 보기"를 띄운다
+        } catch { /* 본문이 JSON이 아님 */ }
+        if (!cancelled) setState({ phase: pending ? 'pending' : 'error', detail })
       })
       .catch(() => { if (!cancelled) setState({ phase: 'error', detail: '사진을 불러오지 못했어요' }) })
     return () => {

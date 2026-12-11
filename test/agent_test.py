@@ -95,12 +95,18 @@ def test_blur_preview_expired_and_pending(client):
     from app.main import app
     blur, _ = _blur_client({"/api/agent/jobs/gone": (404, {"detail": "없음"}),
                             "/api/agent/jobs/j2": (200, {"files": [{"id": "f1", "status": "detecting"}]}),
-                            "/api/agent/jobs/j2/files/f1/preview": (409, {"detail": "검출 전"})})
+                            "/api/agent/jobs/j2/files/f1/preview": (409, {"detail": "검출 전"}),
+                            "/api/agent/jobs/j3": (200, {"files": [{"id": "f1", "status": "needs_review"}]}),
+                            "/api/agent/jobs/j3/files/f1/preview": (409, {"detail": "원본이 없어요. 다시 올려 주세요"})})
     app.state.blur_client = blur
     try:
         me = {"X-Forwarded-Email": "me@x"}
         expired = client.get("/blur/jobs/gone/files/f1/preview", headers=me)
         assert expired.status_code == 404 and "만료" in expired.json()["detail"]
-        assert client.get("/blur/jobs/j2/files/f1/preview", headers=me).status_code == 409
+        pending = client.get("/blur/jobs/j2/files/f1/preview", headers=me)
+        assert pending.status_code == 409
+        assert pending.json() == {"detail": "검출 전", "pending": True}  # blur 문구 그대로, 처리 중 표시
+        lost = client.get("/blur/jobs/j3/files/f1/preview", headers=me)
+        assert lost.json() == {"detail": "원본이 없어요. 다시 올려 주세요", "pending": False}
     finally:
         app.state.blur_client = None

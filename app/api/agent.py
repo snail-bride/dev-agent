@@ -2,7 +2,7 @@ from dataclasses import asdict
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, UploadFile
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 
 from app.agent import commands
 from app.agent.dto import ChatResponse
@@ -10,7 +10,7 @@ from app.agent.service import AgentService
 from app.agent.tools import Attachment, ToolContext
 from app.config import settings
 from app.tools.app_client import AppError
-from app.tools.blur import SAFE_ID
+from app.tools.blur import PENDING, SAFE_ID
 from app.deps import get_agent_service
 
 router = APIRouter()
@@ -96,6 +96,14 @@ async def delete_conversation(
 # blur-util의 미리보기를 서버에서 받아 로그인한 본인에게만 내보낸다. 저장하지 않고 캐시도 막는다.
 # blur는 X-Agent-User(본인 email)로 소유를 확인하므로 남의 작업은 404다.
 
+def _blur_detail(response, default: str) -> str:
+    try:
+        detail = response.json().get("detail")
+        return detail if isinstance(detail, str) and detail else default
+    except ValueError:
+        return default
+
+
 @router.get("/blur/jobs/{job_id}/files/{file_id}/preview", summary="모자이크 미리보기(본인 것만)")
 async def blur_preview(
         job_id: str,
@@ -122,7 +130,11 @@ async def blur_preview(
     if preview.status_code == 404:
         raise HTTPException(status_code=404, detail="만료됐어요. 24시간이 지나면 작업이 지워져요")
     if preview.status_code == 409:
-        raise HTTPException(status_code=409, detail="아직 처리 중이에요")
+        # 409는 "검출 전"과 "원본을 잃어 다시 올려야 함" 두 경우다. blur의 문구(사용자에게 보여도 되는 한국어)를
+        # 그대로 보여 주고, 다시 보기 버튼은 파일이 실제로 처리 중일 때만 띄우게 pending을 알린다.
+        return JSONResponse(status_code=409, headers={"Cache-Control": "no-store"},
+                            content={"detail": _blur_detail(preview, "아직 처리 중이에요"),
+                                     "pending": status in PENDING})
     if preview.status_code != 200:
         raise HTTPException(status_code=503, detail="미리보기를 받지 못했어요")
     return Response(
