@@ -93,13 +93,15 @@ receipt-ocr 세션, blur-util 세션, gitops 세션이 상의하고 사용자가
 ### 3.7단계: 공유 링크 (HMO-9, 2026-12-11)
 에이전트 답 하나를 `chat.hahamomo.com/s/<토큰>`으로 바깥 사람에게 보낸다. 받는 사람은 로그인 없이 읽기 전용으로 본다.
 - 링크를 만들 때 그 답을 복사해 `shares` 테이블에 둔다(스냅숏). 대화가 이어져도 링크 내용은 바뀌지 않는다.
-- 스냅숏에 넣는 것: 바로 앞 사용자 질문, 답 글, chart(홈랩 화면 link는 지움), table(sql은 지움). **사진(image)과 link 블록, 모르는 블록은 넣지 않는다**(`snapshot_blocks`). 사진은 dev-agent에 저장하지 않는다는 원칙 때문이고, link는 바깥 사람이 열 수 없는 홈랩 화면 주소라서다.
+- 스냅숏에 넣는 것: 바로 앞 사용자 질문, 답 글, chart(홈랩 화면 link는 지움), table(sql은 지움), image(미리보기 경로와 caption만). **link 블록과 모르는 블록은 넣지 않는다**(`snapshot_blocks`). link는 바깥 사람이 열 수 없는 홈랩 화면 주소라서다.
+- 사진(2026-12-11 사용자 결정): 사진 자체는 저장하지 않는다. 공개 화면이 `/api/s/{token}/images/{순번}`을 열면 그때 링크 만든 사람 자격(X-Agent-User)으로 blur에서 받아 그대로 내보낸다. blur가 24시간 뒤 지우면 링크에서도 사진만 빠지고("만료됐어요. 24시간이…") 글·차트·표는 남는다. 확인 전 자동 모자이크도 공유할 수 있고, 화면이 "자동 모자이크(확인 전)"를 표시하며 공유 창이 경고한다. 공개 JSON에는 blur 경로와 주인 email을 내보내지 않는다.
 - 토큰은 `secrets.token_urlsafe(32)`(43자). 유효기간은 1, 7(기본), 30일. 대화를 지우면 그 대화의 링크도 지운다(FK cascade).
 - 메시지 id: `messages.id`를 `GET /conversations/{id}`의 각 메시지 `id`와 `/agent` 응답의 `message_id`로 내보낸다. 공유는 이 id로 서버가 저장된 답을 찾아 만든다(화면이 내용을 보내지 않는다).
 - 로그인 API(주인은 X-Forwarded-Email, 없으면 401): `POST /shares/preview`(보일 내용, 저장 안 함), `POST /shares`, `GET /shares`(살아 있는 것만), `DELETE /shares/{token}`.
 - 공개 API: `GET /s/{token}`(index.html), `GET /api/s/{token}`(스냅숏 JSON). email 헤더를 읽지 않는다. 끊김·만료·없음은 모두 404 "만료됐어요". `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow`, `Referrer-Policy: no-referrer`.
 - 화면: 답마다 "링크 공유" 버튼 → 경고 한 줄과 미리보기를 보고 유효기간을 골라 만든다 → 복사 또는 휴대폰 공유 창. 사이드바 아래 "공유한 링크"에서 끊는다. `main.jsx`가 `/s/...` 주소면 채팅 앱 대신 공유 화면만 그린다(로그인 API를 부르지 않는다).
-- 인프라(gitops): oauth2-proxy `skip_auth_routes`에 `^/s/`, `^/api/s/`, `^/assets/`(공유 화면의 JS·CSS 번들). 요청 수 제한은 ingress에서. 인증을 넓히는 변경이라 푸시 전에 사용자 확인.
+- 인프라(gitops): oauth2-proxy `--skip-auth-route=GET=`로 `^/s/`, `^/api/s/`, `^/assets/`(공유 화면의 JS·CSS 번들). 예외 경로에서는 oauth2-proxy가 클라이언트가 보낸 X-Forwarded-Email을 지운다. 요청 수 제한은 걸지 않는다(Traefik이 출발지 IP를 노드 IP로 보므로 IP당 제한이 전체 제한이 된다. 토큰이 256비트라 추측은 불가능).
+- 외부 접속(2026-12-11 사용자 결정): chat.hahamomo.com은 원래 집 LAN·Tailscale 전용이었다. 밖에서 휴대폰으로 쓰고 링크를 바깥 사람에게 보내려고 chat 서비스만 인터넷에 연다(로그인은 그대로). 다른 서비스는 닫아 둔다. gitops 작업.
 
 ### 4단계: 배포
 - 이 세션은 클러스터를 직접 바꾸지 않는다. Dockerfile과 이미지 빌드까지만 하고, 배포는 gitops 세션에 요청한다.
