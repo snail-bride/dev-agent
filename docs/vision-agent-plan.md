@@ -1,0 +1,218 @@
+# dev-agent: 홈랩 비전 에이전트 확장 계획 (2026-12-10)
+
+receipt-ocr 세션, blur-util 세션, gitops 세션이 상의하고 사용자가 확정한 내용이다.
+이 문서를 읽은 dev-agent 세션이 구현을 맡는다.
+
+## 목표
+
+앱마다 따로 들어가지 않고 채팅 한 곳에서 비전 앱을 쓴다.
+- "이 사진 얼굴 가려줘" → blur-util
+- "이 영수증 정리해줘" → receipt-ocr
+- "이번 달 영수증 합계 얼마야?" → 영수증 DB 조회
+- "어제 거실 습도 어땠어?" → room-climate 온습도(차트)
+
+입구는 웹 채팅 화면이다. 텔레그램 봇은 나중에 같은 API를 부르는 어댑터로 붙인다.
+
+## 확정된 결정
+
+| 항목 | 결정 | 이유 |
+|---|---|---|
+| 레포 | dev-agent 확장 | FastAPI async 구조, LLM 팩토리가 이미 있다 |
+| LLM | Gemini, function calling | 도구 목록이 프롬프트 문자열에 하드코딩된 지금 방식은 도구가 늘면 유지가 어렵다 |
+| Gemini 키 (2026-12-11 사용자 결정) | AI Studio **무료 등급** API 키(결제 연결 없음). Flash 계열 모델 | 비용을 내지 않는다. 구독 OAuth를 서버에서 쓰는 것은 Antigravity 약관 위반이라 쓰지 않는다. 무료 등급 입력은 Google 제품 개선에 쓰일 수 있지만, 원칙 1·3 덕분에 나가는 것은 질문 텍스트와 도구 정의뿐이다. 나중에 로컬 LLM으로 바꿀 수 있게 `LLM_BACKEND`로 고른다 |
+| 코드 검색 도구(search_repo, retrieve_docs) | 1단계에서는 끈다 | Bedrock 임베딩과 OpenSearch에 묶여 있고 클러스터에 OpenSearch가 없다. 코드는 지우지 말고 등록만 뺀다 |
+| 기존 blur 도구(MinIO → vision-server) | 제거 | vision-server는 배포된 적 없는 프로토타입이고 blur-util과 기능이 겹친다. MinIO도 배포돼 있지 않다 |
+| 이미지 전달 | 각 앱에 multipart로 직접 보낸다 | 앱마다 자기 PVC에 저장하는 구조를 그대로 둔다 |
+| 서버 간 인증 | JWT (Keycloak client_credentials) | 메시와 내부 CA가 없다. 각 앱의 oauth2-proxy를 그대로 입구로 쓴다 |
+| 영수증 질의 | Gemini가 SQL을 만들고 에이전트가 실행한다 | 결과는 Gemini에 다시 넘기지 않고 표로 보여 준다 |
+| 온습도 차트 (2026-12-11 추가) | room-climate가 시계열 JSON을 주고 채팅 화면이 브라우저에서 그린다 | 원칙 3처럼 데이터를 Gemini를 거치지 않고 화면에 바로 보여 줄 수 있고, 같은 차트 블록을 다른 앱 데이터에도 쓸 수 있다. 서버가 그린 이미지는 인증과 재사용이 어렵다 |
+
+## 지켜야 할 원칙
+
+1. **원본 사진은 Gemini에 보내지 않는다.** 도구 선택에는 사용자 텍스트와 "첨부 이미지 n장" 같은 메타데이터만 넘긴다. 이미지 바이트는 에이전트가 도구로만 넘긴다.
+2. **자동 결과를 확정하지 않는다.** blur와 receipt 모두 사람이 확인하는 화면이 있다. 에이전트는 작업을 만들고 그 화면 링크(review_url)를 돌려준다. 채팅에 자동 결과를 붙일 때는 "확인 전 자동 결과"라고 표시한다.
+3. **OCR 결과와 DB 조회 결과는 Gemini에 넘기지 않는다.** 화면에 그대로 보여 준다.
+4. **사용자를 대신해 부른다.** 에이전트는 로그인한 사용자의 **Keycloak email**을 `X-Agent-User` 헤더로 넘긴다. 웹 채팅 앞의 oauth2-proxy가 주는 `X-Forwarded-Email`을 쓴다. preferred_username은 쓰지 않는다. 앱들이 소유자를 email로 식별하기 때문에, 이름을 넘기면 확인 화면이 404가 된다. 각 앱은 호출자가 dev-agent 서비스 계정(email `dev-agent@agents.hahamomo.com`)일 때만 이 헤더를 믿는다. 영수증 DB의 사용자 범위도 같은 email로 건다.
+   - 예외: room-climate는 집 공용 데이터라 `X-Agent-User`를 쓰지 않는다(보내도 무시한다).
+
+## 구조
+
+```
+브라우저 ── oauth2-proxy(사람 로그인) ── dev-agent
+                                          │
+                                          ├─ Gemini: 질문 텍스트 + 도구 정의 → 도구 호출 결정
+                                          │
+                                          ├─ blur 도구 ───── Bearer JWT ──→ blur.blur.svc (oauth2-proxy → blur-util)
+                                          ├─ receipt 도구 ── Bearer JWT ──→ receipt-ocr (oauth2-proxy → app)
+                                          ├─ receipt_query 도구 ─ receipts_ro ─→ pg-rw.postgres.svc/receipts
+                                          └─ climate 도구 ── Bearer JWT ──→ room-climate (oauth2-proxy → app)
+```
+
+서비스 계정 토큰은 `client_credentials`로 받아 만료 전까지 캐시한다.
+
+## 단계
+
+### 1단계: 뼈대 바꾸기
+- `app/llm`에 Gemini 클라이언트를 추가하고 `factory.py`에서 고를 수 있게 한다(`LLM_BACKEND=gemini|bedrock`).
+- 도구 레지스트리를 만든다. 도구 하나는 이름, 설명, 인자 JSON 스키마, async 실행 함수로 이루어진다. Gemini function declaration은 레지스트리에서 자동으로 만든다.
+- `AgentService` 루프를 function calling 방식으로 바꾼다. 최대 반복 10회는 유지한다.
+- 기존 blur 도구와 `app/vision/client.py`를 제거하고, 코드 검색 도구는 레지스트리에서 뺀다.
+- `POST /agent`는 multipart(질문 텍스트 + 이미지 0장 이상)를 받는다.
+
+### 2단계: 도구
+- **blur**: 아래 "blur-util 에이전트 API" 스펙대로 부른다.
+- **receipt**: 아래 "receipt-ocr 에이전트 API" 스펙대로 부른다.
+- **receipt_query**: 아래 "SQL 안전장치"를 모두 지킨다.
+- **climate**: 아래 "room-climate 에이전트 API" 스펙대로 부른다.
+
+### 3단계: 웹 채팅 화면
+- dev-agent가 서빙하는 정적 페이지 하나. 메시지 입력, 이미지 첨부, 응답 렌더링(텍스트, 링크 카드, 표, 차트).
+- **차트 블록 (2026-12-11 사용자 결정)**: 응답에 `{"type":"chart","kind":"line","title","unit","series":[{"name","points":[{"t","v"}]}],"link"}` 같은 블록을 넣고 브라우저에서 그린다.
+  - 도구 결과를 그대로 블록으로 바꾼다. 시계열 값은 Gemini에 넘기지 않는다(원칙 3). Gemini에는 "차트 1개, 거실·침실, 24시간" 같은 요약만 준다.
+  - 온도와 습도는 단위가 달라 차트 두 개로 나눈다. 바깥 날씨는 점선 시리즈로 함께 그린다.
+  - 점이 없는 구간에서는 선을 끊는다.
+  - 차트 라이브러리는 정적 파일로 함께 서빙한다(CDN에 기대지 않는다).
+  - 나중에 영수증 월별 합계 같은 다른 데이터도 같은 블록(kind `bar` 등)으로 그린다.
+- 대화 기록은 처음에는 서버 메모리에 둔다. 배포 후 필요하면 Valkey로 옮긴다.
+
+### 4단계: 배포
+- 이 세션은 클러스터를 직접 바꾸지 않는다. Dockerfile과 이미지 빌드까지만 하고, 배포는 gitops 세션에 요청한다.
+- 채팅 주소: **https://chat.hahamomo.com** (2026-12-11 사용자 결정, blur-util 세션에서 전달).
+- 배포 요청에 함께 넣을 것:
+  - 채팅 화면은 blur처럼 oauth2-proxy와 Keycloak 로그인 뒤에 둔다. 그래야 `X-Forwarded-Email`을 `X-Agent-User`로 넘길 수 있다(원칙 4).
+  - 브라우저 로그인용 Keycloak 클라이언트 `chat`을 새로 만든다. 서비스 계정용 `dev-agent` 클라이언트와는 따로다.
+  - 채팅에 들어올 수 있는 그룹을 정한다(배포 요청 전에 사용자에게 확인).
+  - Gemini 키(`GOOGLE_API_KEY`)와 `dev-agent-oidc` client secret을 dev-agent ns에 봉인한다.
+
+## SQL 안전장치 (receipt_query)
+
+- DB 계정은 읽기 전용 role `receipts_ro`를 쓴다. role 기본값으로 statement_timeout 5s가 걸린다.
+- 조회할 수 있는 것은 receipt-ocr이 만든 뷰 두 개뿐이다(receipt-ocr `src/db.py`). 원본 테이블 권한은 없다.
+  - `my_receipts(id, store, date, time, total, confirmed_at)`
+  - `my_receipt_items(receipt_id, line_no, name, qty, unit_price, amount, store, date)`
+  - 금액 단위는 원이다. date는 영수증에 찍힌 날짜다.
+- Gemini에는 질문과 스키마 설명(뷰 이름, 컬럼, 의미)만 준다. 데이터 행은 주지 않는다.
+- 생성된 SQL은 실행 전에 검사한다.
+  - 문장이 하나인지
+  - SELECT 또는 WITH ... SELECT로 시작하는지
+  - 허용된 뷰만 참조하는지
+  - `set_config`, `pg_settings`를 쓰지 않는지
+- 실행 순서는 이렇다. 사용자 email은 bind 파라미터를 쓸 수 없으니 `psycopg.sql.Literal`로 넣는다.
+  ```sql
+  BEGIN READ ONLY;
+  SET LOCAL app.email = '<사용자 email>';
+  <LLM이 만든 SELECT>;
+  ROLLBACK;
+  ```
+  - 세션 변수 이름은 `app.email`이다. `app.user`는 `user`가 예약어라 문법 오류가 난다.
+  - `set_config()` 함수는 receipts DB에서 PUBLIC 실행 권한을 뺐다. 그래서 반드시 SET 문을 쓴다.
+- **왜 set_config를 막았나**: 막기 전에는 `SELECT set_config('app.email','남의 email',false), (SELECT count(*) FROM my_receipts)` 같은 문장 하나로 남의 행이 보였다(receipt-ocr에서 재현). 이제는 DB가 막고, 위의 검사는 한 겹 더 두는 장치다.
+- 결과는 행 수 상한(예: 200)을 두고 표로 반환한다.
+
+## receipt-ocr 에이전트 API (receipt-ocr PR #1, 2026-12-10 병합 전)
+
+blur-util과 같은 규칙이다.
+- 인증: `Authorization: Bearer <서비스 계정 토큰>`과 `X-Agent-User: <사용자 email>`을 붙인다.
+- 규칙: 호출자 email이 `RECEIPT_AGENT_PRINCIPAL`이 아니면 403, 기능이 꺼져 있으면 404, X-Agent-User 형식이 틀리면 400.
+
+**POST /api/agent/receipts**
+- 요청: multipart `file` 1장. 형식은 .jpg .jpeg .png .webp, 크기는 20MB 이하.
+- 응답 201: `{"receiptId", "reviewUrl", "status": "needs_review", "result": {store, date, time, total, items: [{name, qty, unit_price, amount}]}}`
+
+**GET /api/agent/receipts/{id}**
+- 응답: 같은 형태. status는 `needs_review` 또는 `confirmed`이고, confirmed면 result가 사람이 고친 값이다.
+
+**에러**: 404(없음, 남의 것, 보관 기간이 지나 지워짐), 413, 415, 422(사진을 읽지 못함). 본문은 `{"detail": "<한국어>"}`.
+
+**보관**: 사진은 압축본만 남는다. 확인 화면에서 "평가 세트에 넣기"를 고른 것만 계속 남고, 나머지는 30일 뒤 지워진다.
+- 지워진 뒤에는 GET과 reviewUrl이 모두 404다. 채팅에서는 "30일이 지나 사진이 지워졌어요"라고 안내한다.
+- 확인해서 저장한 필드는 DB에 남는다. 그래서 receipt_query로는 계속 조회된다.
+
+**채팅 응답 원칙**
+- result를 표로 보여 주고 reviewUrl을 함께 준다. "확인 화면에서 고쳐 저장해야 가계부 조회에 들어가요"라고 안내한다.
+- result는 Gemini에 넘기지 않는다.
+
+## room-climate 에이전트 API (room-climate 세션, 2026-12-11)
+
+원본 문서: room-climate 레포 `docs/agent-api.md`(`D:\workspace\room-climate\docs\agent-api.md`). series는 커밋 93629ab, 2026-12-11 기준 배포 요청 중이다.
+- 주소: `https://climate.hahamomo.com`. 클러스터 안 주소는 `http://room-climate-web.room-climate.svc/api/agent/...`(Service 포트 80 → oauth2-proxy 4180, gitops 확인 2026-12-11)이다. 클러스터 안에서도 oauth2-proxy 사이드카 포트로 가야 하고 Bearer 토큰을 그대로 보낸다. 앱은 127.0.0.1에서만 들어서 앱 포트로 바로 가는 길은 없다. 토큰 없이 부르면 401이다.
+- 인증: `Authorization: Bearer <서비스 계정 토큰>` 하나. `X-Agent-User`는 쓰지 않는다. 401은 토큰 없음이나 틀림, 403은 dev-agent 계정이 아님, 404는 서버에 dev-agent 계정이 설정되지 않음이다.
+- 읽기 전용 엔드포인트: `now`, `summary?hours=1~720`, `showers?days=1~30`, `sensors`, `series`. 모든 응답에 `viewUrl`이 있다.
+
+**GET /api/agent/series**
+- 파라미터
+  - `r`: `30m`, `1h`, `3h`, `6h`, `24h`(기본), `7d`, `30d`
+  - `from`/`to`: `YYYY-MM-DD`(KST, to 포함) 또는 RFC 3339. `r`보다 우선한다. 최대 3년이다.
+  - `sensors`: 쉼표로 구분한 위치 이름이나 MAC. 섞어도 된다. 빼면 전부다.
+  - `outdoor=0`: 바깥 날씨를 뺀다.
+- 응답: `{"from","to","bucket","sensors":[{"id","name","location","points":[{"t","temp","humidity"}]}],"outdoor":[{"t","temp","humidity"}],"viewUrl"}`
+  - 선 하나가 방 하나다. 최대 약 400점이고, 400분을 넘는 기간은 구간 평균이다(`bucket` 예: 24h `4m`, 7d `26m`, 30d `109m`, 짧으면 `raw`).
+  - 시각은 모두 +09:00이다. 값이 없는 구간은 점이 없다.
+  - `sensors`를 빼면 값도 없고 지금 놓인 센서도 없는 선은 빠진다(b01b0d2부터). `sensors=`로 직접 고른 이름은 값이 없어도 `points: []`로 나온다. 화면은 빈 선을 "이 기간에 값이 없어요"로 보여 준다.
+  - `temp`는 °C, `humidity`는 %다.
+- 에러: 400 `bad range: ...`, `unknown sensor: <값>`. 500은 DB 오류다.
+
+**채팅 응답 원칙**: series는 차트 블록으로, now와 summary는 표로 보여 주고 viewUrl을 링크 카드로 함께 준다. 숫자 해석(결로 위험 등)이 필요하면 now와 summary의 요약값만 Gemini에 넘긴다. 시계열 점은 넘기지 않는다.
+
+## blur-util 에이전트 API (blur-util 세션 확정, 2026-12-10)
+
+blur-util 쪽 구현은 PR https://github.com/snail-bride/blur-util/pull/3 로 올라갔다(2026-12-10 기준 병합 전).
+- `/api/agent/*`는 에이전트 전용이다. 서비스 계정이 아닌 로그인 사용자가 부르면 403 "에이전트만 쓸 수 있어요"가 난다.
+- multipart 필드 이름은 `file`과 `files`를 모두 받는다.
+- 상태 조회(GET)는 job 활동으로 치지 않는다. 폴링해도 수명이 늘지 않는다.
+주소는 클러스터 안에서 `http://blur.blur.svc`이고, `Authorization: Bearer <서비스 계정 토큰>`과 `X-Agent-User: <사용자 email>`을 붙인다.
+
+**POST /api/agent/jobs**
+- 요청: multipart/form-data, `file` 파트 1개 이상. 옵션 필드는 없다.
+- 파일 이름에 확장자가 꼭 있어야 한다. 이름 없이 온 파일(텔레그램 등)은 MIME으로 이름을 붙여 보낸다.
+- 동작: job을 만들고 자동 검출까지만 한다.
+- 응답 201: `{"jobId", "reviewUrl", "files": [{"id","name","kind":"photo|video","status"}], "rejected": [{"name","reason"}]}`
+
+**GET /api/agent/jobs/{id}**
+- 응답 200: `{"jobId","reviewUrl","status","files":[{"id","name","kind","status","detections": n|null}]}`
+- 파일 status: `queued`, `detecting`, `needs_review`(사진, 확인 전), `reviewed`(사진, 확인함), `ready`(동영상, 자동 블러 완료), `saved`, `failed`
+- job status: `processing`, `needs_review`, `failed`, `done`
+- 404는 job 없음, 만료, 소유자 다름, 기능 꺼짐을 모두 뜻한다. 채팅에서는 "링크가 만료됐어요, 다시 보내 주세요"로 안내한다. 에이전트 job 수명은 24시간이다.
+
+**형식, 상한, 에러**
+- 사진: .jpg .jpeg .png .bmp .tif .tiff .webp .heic .heif
+- 동영상: .mp4 .avi .mov .mkv .wmv .m4v
+- 상한: 파일당 2GiB, 요청당 6GiB, 동영상 10분
+- 에러 본문: `{"detail": "<한국어, 사용자에게 그대로 보여도 됨>"}`. 전부 거절되면 `rejected`도 함께 온다. 일부만 거절되면 201에 `rejected`가 담긴다.
+- 상태 코드: 400(형식, X-Agent-User 문제), 401, 404, 413(크기), 415(형식), 422(영상 길이, 손상), 507(서버 공간)
+
+**채팅 응답 원칙**: reviewUrl을 링크 카드로 보여 주고 "자동 검출까지 했어요. 확인 화면에서 확인하고 받아 가세요"라고 안내한다. 검출 개수는 보여 줘도 된다.
+
+## 인프라 현황 (gitops 세션, 2026-12-10, 배포됨: gitops main 6b4333e)
+
+실제 서비스 계정 토큰으로 확인을 마쳤다(2026-12-10 02:26 UTC).
+- 토큰 클레임
+  - aud `["dev-agent","account"]`
+  - email `dev-agent@agents.hahamomo.com`, email_verified true
+  - groups `["blur-users"]`
+- 결과
+  - 이 토큰으로 blur를 부르면 oauth2-proxy를 통과한다.
+  - 앱에는 `X-Forwarded-Email=dev-agent@agents.hahamomo.com`이 넘어간다.
+  - 토큰이 없거나 가짜 토큰이면 401이다.
+  - statement_timeout 5s를 receipts_ro role에 걸었다.
+- 배포를 요청할 때 각 앱의 namespace를 적는다. gitops가 그 ns에 다음 시크릿을 봉인한다.
+  - `dev-agent-oidc` (client-secret)
+  - receipts DB 비밀번호 사본
+
+- Keycloak issuer: `https://keycloak.hahamomo.com/realms/homelab`. client `dev-agent`는 사용자가 직접 만든다(gitops `docs/keycloak-setup.md` 10절).
+- 서비스 계정 토큰: `client_credentials`로 받는다. 토큰에 다음이 있어야 한다.
+  - `aud`에 `dev-agent`
+  - `email=dev-agent@agents.hahamomo.com`, `email_verified=true`
+  - `groups`에 `blur-users`
+- client secret은 dev-agent ns에 Secret `dev-agent-oidc`(키 `client-secret`)로 봉인한다. ns는 배포 요청 때 정한다.
+- oauth2-proxy 동작
+  - 검증에 실패한 토큰은 "세션 없음"으로 처리돼 /api/ 아래에서 401이 난다.
+  - 그룹이 없으면 403이다.
+  - 401이 나면 토큰의 aud, email, iss부터 본다.
+- DB: `pg-rw.postgres.svc:5432/receipts`, 읽기 전용 role `receipts_ro`. DSN에 `options=-c statement_timeout=5000`을 꼭 넣는다. role 기본값으로 거는 timeout은 배포 뒤 사용자가 수동으로 설정하므로, 없을 수 있다고 보고 DSN에서도 건다. 앱 쪽 비밀번호 Secret 이름과 키는 배포 요청 때 정한다.
+
+## 대기 중 (다른 세션에서 오는 것)
+
+- blur-util 세션: 위 API 구현(사용자 승인 대기)
+- gitops 세션: 인증과 DB 준비는 끝났다. dev-agent 이미지가 나오면 배포를 요청한다(ns, Secret 이름 명시).
+- receipt-ocr 세션: 확인된 영수증의 DB 스키마와 뷰, 에이전트용 대리 사용자 처리.
