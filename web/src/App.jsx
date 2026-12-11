@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
-import { sendMessage, healthCheck, fetchCommands } from './api'
+import { sendMessage, healthCheck, fetchCommands, listConversations, getConversation, deleteConversation } from './api'
+import Sidebar from './components/Sidebar'
 import ChatMessage from './components/ChatMessage'
 import ChatInput from './components/ChatInput'
 import Header from './components/Header'
@@ -19,6 +20,8 @@ export default function App() {
   const messagesEndRef = useRef(null)
   const inputRef = useRef(null)
   const [commands, setCommands] = useState([])
+  const [conversations, setConversations] = useState([])
+  const [sidebarOpen, setSidebarOpen] = useState(false)
 
   const scrollToBottom = useCallback(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -27,6 +30,40 @@ export default function App() {
   useEffect(() => { scrollToBottom() }, [messages, isLoading, scrollToBottom])
 
   useEffect(() => { fetchCommands().then(setCommands) }, [])
+
+  const refreshConversations = useCallback(() => {
+    listConversations().then(setConversations).catch(() => {})
+  }, [])
+  useEffect(() => { refreshConversations() }, [refreshConversations])
+
+  // 저장된 메시지를 화면 메시지 모양으로 바꾼다. 사진은 저장하지 않아 장수만 보여 준다.
+  const toScreenMessage = (m) => m.role === 'user'
+    ? { role: 'user', content: m.content, imageCount: m.image_count, timestamp: m.created_at }
+    : { role: 'agent', content: m.content, usedTools: m.used_tools, blocks: m.blocks, timestamp: m.created_at }
+
+  const openConversation = async (id) => {
+    setSidebarOpen(false)
+    if (id === conversationId || isLoading) return
+    try {
+      const conv = await getConversation(id)
+      setMessages(conv.messages.map(toScreenMessage))
+      setConversationId(id)
+      setPendingImages([])
+    } catch (err) {
+      setMessages(prev => [...prev, { role: 'error', content: err.message, timestamp: new Date() }])
+    }
+  }
+
+  const removeConversation = async (conv) => {
+    if (!window.confirm(`"${conv.title}" 대화를 지울까요? 되돌릴 수 없어요.`)) return
+    try {
+      await deleteConversation(conv.id)
+      if (conv.id === conversationId) handleClear()
+      refreshConversations()
+    } catch (err) {
+      setMessages(prev => [...prev, { role: 'error', content: err.message, timestamp: new Date() }])
+    }
+  }
 
   useEffect(() => {
     healthCheck().then(setIsConnected)
@@ -67,6 +104,7 @@ export default function App() {
     try {
       const response = await sendMessage(text.trim() || PHOTO_ONLY_QUESTION, files, conversationId)
       setConversationId(response.conversation_id)
+      refreshConversations()
       const agentMsg = {
         role: 'agent',
         content: response.answer || '',
@@ -96,11 +134,22 @@ export default function App() {
     setMessages([])
     setPendingImages([])
     setConversationId(null)
+    setSidebarOpen(false)
   }
 
   return (
+    <div className="layout">
+    <Sidebar
+      conversations={conversations}
+      activeId={conversationId}
+      open={sidebarOpen}
+      onSelect={openConversation}
+      onNew={handleClear}
+      onDelete={removeConversation}
+      onClose={() => setSidebarOpen(false)}
+    />
     <div className="app">
-      <Header isConnected={isConnected} onClear={handleClear} />
+      <Header isConnected={isConnected} onClear={handleClear} onMenu={() => setSidebarOpen(true)} />
 
       <main className="chat-area">
         {messages.length === 0 && !isLoading ? (
@@ -146,6 +195,7 @@ export default function App() {
         onRemoveImage={removeImage}
         disabled={isLoading}
       />
+    </div>
     </div>
   )
 }

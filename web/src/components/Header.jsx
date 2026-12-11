@@ -1,9 +1,10 @@
 import './Header.css'
 
-export default function Header({ isConnected, onClear }) {
+export default function Header({ isConnected, onClear, onMenu }) {
   return (
     <header className="header">
       <div className="header-left">
+        <button className="menu-btn" onClick={onMenu} title="대화 목록">☰</button>
         <div className="logo">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <path d="M12 2a4 4 0 0 1 4 4v2H8V6a4 4 0 0 1 4-4z"/>
@@ -24,7 +25,7 @@ export default function Header({ isConnected, onClear }) {
             {isConnected === null ? '확인 중' : isConnected ? '연결됨' : '연결 끊김'}
           </span>
         </div>
-        <button className="clear-btn" onClick={onClear} title="대화 초기화">
+        <button className="clear-btn" onClick={onClear} title="새 대화">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6h14z"/>
           </svg>

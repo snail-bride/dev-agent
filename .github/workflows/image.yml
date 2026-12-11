@@ -11,6 +11,18 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    # 대화 기록 Postgres 저장소 테스트용(test/test_conversations_pg.py)
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: devagent_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_PG_DSN: postgresql://postgres:test@localhost:5432/devagent_test
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

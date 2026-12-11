@@ -117,4 +117,4 @@ async def test_command_after_paused_calls_closes_them():
 
     paused_results, _ = llm.session.recorded[-1]
     assert paused_results[0][0].id == "p"
-    assert service.conversations.get(stopped.conversation_id, "me@x").pending_calls == []
+    assert (await service.conversations.load(stopped.conversation_id, "me@x")).pending_calls == []

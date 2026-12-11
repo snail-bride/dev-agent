@@ -8,6 +8,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
+from app.agent.conversations import MemoryConversationRepo
+from app.agent.conversations_pg import PostgresConversationRepo
 from app.agent.service import AgentService
 from app.agent.tools import ToolRegistry
 from app.api import agent, health
@@ -49,11 +51,23 @@ def build_registry(cfg: Settings, http: httpx.AsyncClient) -> ToolRegistry:
     return registry
 
 
+async def build_conversations(cfg: Settings):
+    if not cfg.chat_db_dsn:
+        logger.warning("CHAT_DB_DSN이 없어 대화 기록을 메모리에 둔다(재시작하면 사라진다)")
+        return MemoryConversationRepo()
+    repo = PostgresConversationRepo(cfg.chat_db_dsn)
+    await repo.migrate()
+    logger.info("conversation store: postgres")
+    return repo
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # blur 동영상 업로드는 오래 걸릴 수 있어 쓰기 제한을 넉넉히 둔다
     async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, write=300.0)) as http:
-        app.state.agent_service = AgentService(llm=create_chat_llm(), registry=build_registry(settings, http))
+        app.state.agent_service = AgentService(
+            llm=create_chat_llm(), registry=build_registry(settings, http),
+            conversations=await build_conversations(settings))
         yield
 
 

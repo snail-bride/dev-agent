@@ -87,3 +87,33 @@ def test_record_tool_results_appends_without_calling():
     session.record_tool_results([(ToolCall(name="climate", args={}, id="c1"), {"rooms": []})], "차트예요.")
     assert [c.role for c in session._history] == ["user", "model"]
     assert fake.calls == []
+
+
+def test_export_state_round_trips_thought_signature():
+    from app.llm.gemini_client import GeminiChat
+    sig = b"\x00\xffsig"
+    call = types.Content(role="model", parts=[types.Part(
+        function_call=types.FunctionCall(name="climate", args={"kind": "now"}, id="x"), thought_signature=sig)])
+    session, _, _ = _session({}, ["a"])
+    session._history = [types.Content(role="user", parts=[types.Part.from_text(text="안녕")]), call]
+
+    chat = GeminiChat.__new__(GeminiChat)  # 네트워크 클라이언트 없이 start만 쓴다
+    chat._client, chat._pool = None, ModelPool(["a"])
+    restored = chat.start("sys", [], session.export_state())
+
+    assert restored._history[1].parts[0].thought_signature == sig
+    assert restored._history[1].parts[0].function_call.args == {"kind": "now"}
+
+
+def test_trim_history_cuts_at_user_text_boundary():
+    from app.llm.gemini_client import trim_history
+    def user(t): return types.Content(role="user", parts=[types.Part.from_text(text=t)])
+    def model(t): return types.Content(role="model", parts=[types.Part.from_text(text=t)])
+    def fn_result(): return types.Content(role="user", parts=[types.Part.from_function_response(name="x", response={})])
+    history = [user("1"), model("a"), fn_result(), model("b"), user("2"), model("c")]
+
+    trimmed = trim_history(history, limit=4)
+
+    # 뒤에서 4개(fn_result부터)를 남기면 도구 결과가 짝 없이 시작하므로 다음 사용자 글에서 자른다
+    assert [c.parts[0].text for c in trimmed] == ["2", "c"]
+    assert trim_history(history, limit=10) == history

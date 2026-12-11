@@ -159,16 +159,22 @@ class FakeSession:
     def record_exchange(self, user_text, reply):
         self.exchanges.append((user_text, reply))
 
+    def export_state(self):
+        # 저장과 되살리기를 확인할 수 있게 지금까지 받은 사용자 메시지 수를 상태로 내보낸다
+        return [{"user_messages": len(self.user_messages)}]
+
 
 class FakeChatLLM:
     def __init__(self, turns):
         self.session = FakeSession(turns)
         self.system = None
         self.tool_specs = None
+        self.started_with = []
 
-    def start(self, system, tools):
+    def start(self, system, tools, state=None):
         self.system = system
         self.tool_specs = tools
+        self.started_with.append(state)
         return self.session
 
 
@@ -179,7 +185,8 @@ def fake_llm():
 
 @pytest.fixture
 def client(fake_llm):
-    app.dependency_overrides[get_agent_service] = lambda: AgentService(llm=fake_llm, registry=ToolRegistry())
+    service = AgentService(llm=fake_llm, registry=ToolRegistry())  # 요청끼리 대화 저장소를 공유한다
+    app.dependency_overrides[get_agent_service] = lambda: service
     # lifespan은 실제 Gemini 클라이언트를 만들므로 TestClient를 with 없이 써서 건너뛴다
     yield TestClient(app)
     app.dependency_overrides.clear()

@@ -18,7 +18,7 @@ function uniqueTools(usedTools) {
 }
 
 export default function ChatMessage({ message }) {
-  const { role, content, usedTools, blocks, imagePreviews, timestamp } = message
+  const { role, content, usedTools, blocks, imagePreviews, imageCount, timestamp } = message
 
   if (role === 'error') {
     return (
@@ -48,6 +48,9 @@ export default function ChatMessage({ message }) {
             <span>나</span>
             <span className="timestamp">{formatTime(timestamp)}</span>
           </div>
+          {!imagePreviews?.length && imageCount > 0 && (
+            <div className="message-image-count">📷 사진 {imageCount}장</div>
+          )}
           {imagePreviews?.length > 0 && (
             <div className="message-images">
               {imagePreviews.map((url, i) => (

@@ -1,3 +1,4 @@
+from dataclasses import asdict
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile
@@ -48,3 +49,40 @@ async def list_commands(service: AgentService = Depends(get_agent_service)) -> l
          "enabled": commands._TOOL_OF[c.names[0]] in enabled}
         for c in commands.COMMANDS
     ] + [{"name": "/도움말", "usage": "/도움말", "description": "명령어 목록을 보여 줘요", "enabled": True}]
+
+
+# ---- 대화 기록 ----------------------------------------------------------------
+# 주인은 X-Forwarded-Email(로그인한 사용자)이다. 남의 대화는 목록에도 없고 열면 404다.
+
+def _owner(x_forwarded_email: str | None) -> str:
+    return x_forwarded_email or ""
+
+
+@router.get("/conversations", summary="내 대화 목록(최근 것부터)")
+async def list_conversations(
+        x_forwarded_email: Annotated[str | None, Header()] = None,
+        service: AgentService = Depends(get_agent_service),
+) -> list[dict]:
+    return await service.conversations.list(_owner(x_forwarded_email))
+
+
+@router.get("/conversations/{conversation_id}", summary="대화 하나의 메시지")
+async def get_conversation(
+        conversation_id: str,
+        x_forwarded_email: Annotated[str | None, Header()] = None,
+        service: AgentService = Depends(get_agent_service),
+) -> dict:
+    messages = await service.conversations.messages(conversation_id, _owner(x_forwarded_email))
+    if messages is None:
+        raise HTTPException(status_code=404, detail="대화를 찾을 수 없어요")
+    return {"id": conversation_id, "messages": [asdict(m) for m in messages]}
+
+
+@router.delete("/conversations/{conversation_id}", status_code=204, summary="대화 지우기")
+async def delete_conversation(
+        conversation_id: str,
+        x_forwarded_email: Annotated[str | None, Header()] = None,
+        service: AgentService = Depends(get_agent_service),
+) -> None:
+    if not await service.conversations.delete(conversation_id, _owner(x_forwarded_email)):
+        raise HTTPException(status_code=404, detail="대화를 찾을 수 없어요")

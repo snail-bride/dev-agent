@@ -9,6 +9,7 @@ export default defineConfig({
       '/agent': 'http://localhost:8000',
       '/health': 'http://localhost:8000',
       '/commands': 'http://localhost:8000',
+      '/conversations': 'http://localhost:8000',
     },
   },
 })

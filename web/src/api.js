@@ -25,6 +25,18 @@ export async function sendMessage(question, files = [], conversationId = null) {
   return res.json()
 }
 
+async function getJson(url, init) {
+  const res = await fetch(url, init)
+  if (res.status === 401) throw new Error('로그인이 만료됐어요. 새로고침해서 다시 로그인해 주세요.')
+  if (!res.ok) throw new Error(`요청이 실패했어요 (HTTP ${res.status})`)
+  return res.status === 204 ? null : res.json()
+}
+
+// 대화 기록(기한 없이 저장). 서버가 로그인한 사용자의 것만 돌려준다.
+export const listConversations = () => getJson('/conversations')
+export const getConversation = (id) => getJson(`/conversations/${encodeURIComponent(id)}`)
+export const deleteConversation = (id) => getJson(`/conversations/${encodeURIComponent(id)}`, { method: 'DELETE' })
+
 export async function fetchCommands() {
   try {
     const res = await fetch('/commands')

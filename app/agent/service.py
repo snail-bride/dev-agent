@@ -7,15 +7,19 @@
 """
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import datetime as dt
 import logging
-from collections import Counter
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
 
 from app.agent import commands
-from app.agent.conversations import Conversation, ConversationStore
+from app.agent.conversations import (ChatMessage, ConversationRepo, MemoryConversationRepo, StoredConversation,
+                                     make_title, new_id)
 from app.agent.dto import ChatResponse
 from app.agent.tools import ToolContext, ToolRegistry, ToolResult
-from app.llm.base import ChatLLM, LLMTurn
+from app.llm.base import ChatLLM, ChatSession, LLMTurn, ToolCall
 
 logger = logging.getLogger(__name__)
 
@@ -43,11 +47,22 @@ def _user_message(question: str, ctx: ToolContext) -> str:
     return f"{question}\n\n[첨부 이미지 {len(ctx.attachments)}장]"
 
 
+@dataclass
+class Conversation:
+    """요청 하나 동안 쓰는 대화. 저장소에서 되살리고, 성공하면 다시 저장한다."""
+    stored: StoredConversation
+    session: ChatSession
+    # 10회 제한으로 멈췄을 때 모델이 부르려던 호출. 다음 메시지에서 응답한다.
+    pending_calls: list[ToolCall] = field(default_factory=list)
+
+
 class AgentService:
-    def __init__(self, llm: ChatLLM, registry: ToolRegistry, conversations: ConversationStore | None = None):
+    def __init__(self, llm: ChatLLM, registry: ToolRegistry, conversations: ConversationRepo | None = None):
         self.llm = llm
         self.registry = registry
-        self.conversations = conversations or ConversationStore()
+        self.conversations = conversations or MemoryConversationRepo()
+        # 같은 대화에 요청 두 개가 겹치면 뒤의 저장이 앞의 것을 덮는다. 대화마다 하나씩 처리한다(파드 1개 전제).
+        self._locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 
     async def answer(
             self,
@@ -56,23 +71,34 @@ class AgentService:
             conversation_id: str | None = None,
     ) -> ChatResponse:
         ctx = ctx or ToolContext()
-        conv = self.conversations.get(conversation_id, ctx.user_email)
-        if conv is None:
-            conv = self.conversations.create(ctx.user_email, self.llm.start(_system_prompt(), self.registry.specs()))
-
-        async with conv.lock:
-            try:
-                if question.lstrip().startswith("/"):
-                    response = await self._command(conv, question.strip(), ctx)
-                else:
-                    response = await self._answer(conv, question, ctx)
-            except Exception:
-                # 도구 호출 중간에 모델 호출이 실패하면 기록이 "호출만 있고 결과가 없는" 상태로 남는다.
-                # 그 기록으로는 다음 요청이 거절되므로 대화를 버린다. 다음 메시지는 새 대화로 시작한다.
-                self.conversations.discard(conv.id)
-                raise
-        response.conversation_id = conv.id
+        owner = ctx.user_email or ""
+        # 새 대화는 아직 아무도 id를 모르니 잠글 필요가 없다. 이어 가는 대화만 대화별로 잠근다.
+        lock = self._locks[conversation_id] if conversation_id else contextlib.nullcontext()
+        async with lock:
+            conv = await self._open(conversation_id, owner, question)
+            if question.lstrip().startswith("/"):
+                response = await self._command(conv, question.strip(), ctx)
+            else:
+                response = await self._answer(conv, question, ctx)
+            # 성공했을 때만 저장한다. 실패하면 저장된 기록은 실패 전 그대로라 다음 메시지가 정상으로 이어진다.
+            conv.stored.llm_state = conv.session.export_state()
+            conv.stored.pending_calls = [{"name": c.name, "args": c.args, "id": c.id} for c in conv.pending_calls]
+            await self.conversations.save_turn(
+                conv.stored,
+                ChatMessage("user", question, image_count=len(ctx.attachments)),
+                ChatMessage("agent", response.answer, blocks=response.blocks, used_tools=response.used_tools),
+            )
+        response.conversation_id = conv.stored.id
         return response
+
+    async def _open(self, conversation_id: str | None, owner: str, question: str) -> Conversation:
+        stored = await self.conversations.load(conversation_id, owner) if conversation_id else None
+        if stored is None:
+            # 없는 id나 남의 대화 id면 새 대화로 시작한다(남의 기록은 읽지도 잇지도 않는다)
+            stored = StoredConversation(id=new_id(), owner=owner, title=make_title(question))
+        session = self.llm.start(_system_prompt(), self.registry.specs(), stored.llm_state or None)
+        pending = [ToolCall(name=c["name"], args=c.get("args") or {}, id=c.get("id")) for c in stored.pending_calls]
+        return Conversation(stored=stored, session=session, pending_calls=pending)
 
     async def _command(self, conv: Conversation, text: str, ctx: ToolContext) -> ChatResponse:
         """채팅 명령어: 모델을 부르지 않는다. 기록에는 남겨서 이어지는 자유 질문이 흐름을 알게 한다."""

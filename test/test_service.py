@@ -146,7 +146,8 @@ async def test_other_user_cannot_continue_conversation():
     other = await service.answer("훔쳐보기", ToolContext(user_email="other@x"), first.conversation_id)
 
     assert other.conversation_id != first.conversation_id
-    assert len(service.conversations) == 2
+    assert [c["id"] for c in await service.conversations.list("me@x")] == [first.conversation_id]
+    assert [c["id"] for c in await service.conversations.list("other@x")] == [other.conversation_id]
 
 
 @pytest.mark.asyncio
@@ -169,13 +170,13 @@ async def test_continue_after_max_iterations_answers_pending_calls_with_user_rep
 
 
 @pytest.mark.asyncio
-async def test_failed_conversation_is_discarded():
+async def test_failed_conversation_is_not_saved():
     llm = FakeChatLLM([])  # 첫 요청에서 turns가 비어 IndexError
     service = AgentService(llm=llm, registry=ToolRegistry())
 
     with pytest.raises(IndexError):
         await service.answer("안녕")
-    assert len(service.conversations) == 0
+    assert await service.conversations.list("") == []  # 실패한 대화는 저장하지 않는다
 
 
 # ---- 두 번째 모델 호출 아끼기 -------------------------------------------
@@ -210,3 +211,31 @@ async def test_any_missing_reply_asks_llm():
 
     assert result.answer == "영수증은 없었어요"
     assert llm.session.recorded == []
+
+
+# ---- 대화 기록 저장 -------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_saved_state_restores_session_and_messages():
+    llm = FakeChatLLM([LLMTurn(text="첫 답"), LLMTurn(text="둘째 답")])
+    service = AgentService(llm=llm, registry=ToolRegistry())
+    photo = Attachment(filename="a.jpg", content_type="image/jpeg", data=b"x")
+
+    first = await service.answer("첫 질문입니다", ToolContext(user_email="me@x", attachments=[photo]))
+    await service.answer("이어서", ToolContext(user_email="me@x"), first.conversation_id)
+
+    assert llm.started_with == [None, [{"user_messages": 1}]]  # 두 번째는 저장된 상태로 되살렸다
+    [summary] = await service.conversations.list("me@x")
+    assert summary["title"] == "첫 질문입니다"
+    msgs = await service.conversations.messages(first.conversation_id, "me@x")
+    assert [(m.role, m.content, m.image_count) for m in msgs] == [
+        ("user", "첫 질문입니다", 1), ("agent", "첫 답", 0), ("user", "이어서", 0), ("agent", "둘째 답", 0)]
+
+
+@pytest.mark.asyncio
+async def test_title_is_trimmed():
+    llm = FakeChatLLM([LLMTurn(text="답")])
+    service = AgentService(llm=llm, registry=ToolRegistry())
+    await service.answer("가" * 100)
+    [summary] = await service.conversations.list("")
+    assert summary["title"] == "가" * 40 + "…"

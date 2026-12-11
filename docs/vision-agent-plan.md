@@ -82,6 +82,14 @@ receipt-ocr 세션, blur-util 세션, gitops 세션이 상의하고 사용자가
 - 명령어 결과도 대화 기록에 남겨서, 이어지는 자유 질문이 흐름을 안다. 자유 질문만 Gemini가 처리한다.
 - 화면은 `GET /commands`로 목록을 받아 `/` 자동완성에 쓴다.
 
+### 3.6단계: 대화 기록 저장 (2026-12-11 사용자 결정: 기한 없이 보관)
+- 저장소: pg-rw.postgres.svc/devagent, role devagent_app, Secret `dev-agent-chat-db`(url) → `CHAT_DB_DSN`. 비우면 메모리.
+- 테이블(앱이 시작할 때 생성): `conversations`(id, owner, title, llm_state, pending_calls), `messages`(role, content, blocks, used_tools, image_count).
+- 사진은 저장하지 않고 장수만 남긴다. 영수증 조회 표 같은 블록은 그대로 저장된다.
+- 요청마다 저장소에서 LLM 상태를 되살리고 성공하면 저장한다. 되살릴 때 최근 60개 내용만 모델에 보낸다(사용자 글 경계에서 자름).
+- API: `GET /conversations`, `GET /conversations/{id}`, `DELETE /conversations/{id}`. 주인은 X-Forwarded-Email이고 남의 대화는 404.
+- 주의: 공유 pg 클러스터에 아직 백업이 없다(gitops 확인, 2026-12-11). 워커 한 대의 로컬 디스크가 죽으면 대화 기록도 사라진다.
+
 ### 4단계: 배포
 - 이 세션은 클러스터를 직접 바꾸지 않는다. Dockerfile과 이미지 빌드까지만 하고, 배포는 gitops 세션에 요청한다.
 - 채팅 주소: **https://chat.hahamomo.com** (2026-12-11 사용자 결정, blur-util 세션에서 전달).

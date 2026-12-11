@@ -20,6 +20,23 @@ logger = logging.getLogger(__name__)
 # 분당 한도일 수도 있어 짧게 잡고 다시 시도해 본다.
 EXHAUSTED_COOLDOWN_SEC = 10 * 60
 
+# 저장된 대화가 길어지면 요청마다 토큰이 늘어난다. 되살릴 때 최근 이만큼만 보낸다.
+# 자르는 자리는 사용자 글 메시지 앞이라 도구 호출과 결과 짝이 깨지지 않는다.
+MAX_HISTORY_CONTENTS = 60
+
+
+def _is_user_text(content: types.Content) -> bool:
+    return content.role == "user" and all(p.function_response is None for p in (content.parts or []))
+
+
+def trim_history(history: list[types.Content], limit: int = MAX_HISTORY_CONTENTS) -> list[types.Content]:
+    if len(history) <= limit:
+        return history
+    for i in range(len(history) - limit, len(history)):
+        if _is_user_text(history[i]):
+            return history[i:]
+    return []  # 사용자 글 경계를 못 찾으면 새로 시작한다(짝이 깨진 기록보다 낫다)
+
 
 def _to_declarations(tools: list[ToolSpec]) -> list[types.Tool]:
     if not tools:
@@ -64,11 +81,16 @@ def _is_quota_error(e: Exception) -> bool:
 
 
 class GeminiSession:
-    def __init__(self, client: genai.Client, pool: ModelPool, config: types.GenerateContentConfig):
+    def __init__(self, client: genai.Client, pool: ModelPool, config: types.GenerateContentConfig,
+                 history: list[types.Content] | None = None):
         self._client = client
         self._pool = pool
         self._config = config
-        self._history: list[types.Content] = []
+        self._history: list[types.Content] = list(history or [])
+
+    def export_state(self) -> list[dict[str, Any]]:
+        # thought signature(bytes)는 JSON 모드에서 base64 문자열이 되고, model_validate로 되돌아온다
+        return [c.model_dump(mode="json", exclude_none=True) for c in self._history]
 
     async def _generate(self) -> LLMTurn:
         try:
@@ -134,10 +156,11 @@ class GeminiChat:
             timeout=timeout_ms, retry_options=types.HttpRetryOptions(attempts=1)))
         self._pool = ModelPool(models)
 
-    def start(self, system: str, tools: list[ToolSpec]) -> GeminiSession:
+    def start(self, system: str, tools: list[ToolSpec], state: list[dict[str, Any]] | None = None) -> GeminiSession:
         config = types.GenerateContentConfig(
             system_instruction=system,
             tools=_to_declarations(tools),
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
         )
-        return GeminiSession(self._client, self._pool, config)
+        history = trim_history([types.Content.model_validate(c) for c in state or []])
+        return GeminiSession(self._client, self._pool, config, history)
