@@ -57,7 +57,20 @@
 .chart-swatch { width: 16px; border-top: 2px solid; }
 .chart-swatch.dashed { border-top-style: dashed; }
 .chart-nodata { color: var(--text-muted); }
-.chart-hover { margin-left: auto; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.chart-area { position: relative; }
+.chart-svg { touch-action: pan-y; }
+/* 마우스 옆에 뜨는 값 상자(그라파나 툴팁처럼) */
+.chart-tooltip {
+  position: absolute; z-index: 5; pointer-events: none; white-space: nowrap;
+  background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: var(--radius-sm);
+  box-shadow: 0 4px 12px rgba(0,0,0,0.4); padding: 6px 10px; font-size: 12px;
+}
+.chart-tooltip-time { color: var(--text-secondary); margin-bottom: 4px; }
+.chart-tooltip-row { display: flex; align-items: center; gap: 8px; line-height: 1.6; }
+.chart-tooltip-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.chart-tooltip-name { color: var(--text-primary); }
+.chart-tooltip-value { margin-left: auto; padding-left: 16px; color: var(--text-primary);
+  font-weight: 600; font-variant-numeric: tabular-nums; }
 .chart-link { display: inline-block; margin-top: 6px; font-size: 12px; color: var(--accent); text-decoration: none; }
 
 /* 표 아래 SQL: 틀린 답을 사람이 알아챌 수 있게 실제로 쓴 조건을 보여 준다 */

@@ -38,7 +38,9 @@ function formatTooltipTime(ms) {
 }
 
 export default function LineChart({ block }) {
-  const [hoverX, setHoverX] = useState(null)
+  // hover: 마우스(또는 손가락) 위치. x는 viewBox 좌표, px/py/w는 상자를 놓을 화면 픽셀이다.
+  const [hover0, setHover0] = useState(null)
+  const hoverX = hover0?.x ?? null
 
   const lines = useMemo(() => {
     let colorIdx = 0
@@ -83,13 +85,16 @@ export default function LineChart({ block }) {
       const nearest = l.points.reduce((a, b) => (Math.abs(b.x - t) < Math.abs(a.x - t) ? b : a))
       return { name: l.name, color: l.color, ...nearest }
     }).filter(Boolean)
+    // 그라파나처럼 값이 큰 순서로 보여 준다. 선 색과 순서가 달라도 색 점으로 구분된다.
+    values.sort((a, b) => b.y - a.y)
     return { t, values }
   })()
 
   const onMove = e => {
     const rect = e.currentTarget.getBoundingClientRect()
     const x = ((e.clientX - rect.left) / rect.width) * W
-    setHoverX(x < PAD.left || x > W - PAD.right ? null : x)
+    if (x < PAD.left || x > W - PAD.right) return setHover0(null)
+    setHover0({ x, px: e.clientX - rect.left, py: e.clientY - rect.top, w: rect.width })
   }
 
   const span = xMax - xMin
@@ -101,7 +106,9 @@ export default function LineChart({ block }) {
       <div className="block-title">
         {block.title} <span className="chart-unit">({block.unit})</span>
       </div>
-      <svg viewBox={`0 0 ${W} ${H}`} className="chart-svg" onMouseMove={onMove} onMouseLeave={() => setHoverX(null)}>
+      <div className="chart-area">
+      <svg viewBox={`0 0 ${W} ${H}`} className="chart-svg"
+           onPointerMove={onMove} onPointerDown={onMove} onPointerLeave={() => setHover0(null)}>
         {yTicks.map((y, i) => (
           <g key={`y${i}`}>
             <line x1={PAD.left} x2={W - PAD.right} y1={sy(y)} y2={sy(y)} className="chart-grid" />
@@ -124,6 +131,24 @@ export default function LineChart({ block }) {
           </g>
         )}
       </svg>
+      {hover && (
+        // 커서 오른쪽에 띄우고, 오른쪽 절반에서는 왼쪽으로 넘긴다(상자가 차트 밖으로 잘리지 않게).
+        <div className="chart-tooltip"
+             style={{
+               left: hover0.px, top: hover0.py,
+               transform: `translate(${hover0.px > hover0.w / 2 ? 'calc(-100% - 16px)' : '16px'}, -50%)`,
+             }}>
+          <div className="chart-tooltip-time">{formatTooltipTime(hover.t)}</div>
+          {hover.values.map(v => (
+            <div key={v.name} className="chart-tooltip-row">
+              <span className="chart-tooltip-dot" style={{ background: v.color }} />
+              <span className="chart-tooltip-name">{v.name}</span>
+              <span className="chart-tooltip-value">{v.y}{block.unit}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      </div>
       <div className="chart-legend">
         {lines.map(l => (
           <span key={l.name} className="chart-legend-item">
@@ -131,11 +156,6 @@ export default function LineChart({ block }) {
             {l.name}{l.points.length === 0 && <span className="chart-nodata"> (이 기간에 값이 없어요)</span>}
           </span>
         ))}
-        {hover && (
-          <span className="chart-hover">
-            {formatTooltipTime(hover.t)} · {hover.values.map(v => `${v.name} ${v.y}`).join(' · ')}
-          </span>
-        )}
       </div>
       {block.link && <a className="chart-link" href={block.link} target="_blank" rel="noreferrer">자세히 보기 ↗</a>}
     </div>
