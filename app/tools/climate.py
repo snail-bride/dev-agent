@@ -97,7 +97,8 @@ def make_climate_tool(client: AppClient) -> Tool:
     return Tool(
         name="climate",
         label="온습도 조회",
-        description="집 방(거실, 침실, 화장실)과 바깥의 온도, 습도를 조회한다. "
+        description="집 방(센서를 둔 곳 전부)과 바깥의 온도, 습도를 조회한다. "
+                    "방 이름은 센서 위치에 따라 바뀌므로, 사용자가 방을 콕 집지 않으면 rooms를 빼서 전부 보여 준다. "
                     "kind=now: 지금 값, 이슬점, 환기 판단, 결로 여유. "
                     "kind=summary: 최근 hours시간의 최저·최고·평균. "
                     "kind=series: 기간 추이를 차트로 보여 준다(어제, 이번 주처럼 추이를 물을 때).",
