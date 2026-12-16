@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import datetime as dt
 from collections.abc import Awaitable, Callable
+from zoneinfo import ZoneInfo
 
 import psycopg
 
@@ -25,20 +26,23 @@ STATEMENT_TIMEOUT_MS = 5000
 PAYMENTS_SQL = """SELECT approved_at AT TIME ZONE 'Asia/Seoul' AS approved_at, card, kind, merchant,
        amount_krw, currency, amount_foreign
 FROM agent_card_tx
-WHERE approved_at >= now() - make_interval(days => %(days)s::int)
+WHERE approved_at >= %(since)s
 ORDER BY approved_at DESC
 LIMIT %(limit)s"""
 
-# (days) -> 행 (approved_at, card, kind, merchant, amount_krw, currency, amount_foreign). 테스트에서는 가짜를 끼운다.
-PaymentsRunner = Callable[[int], Awaitable[list[tuple]]]
+SEOUL = ZoneInfo("Asia/Seoul")
+
+# (since) -> since 이후 행 (approved_at, card, kind, merchant, amount_krw, currency, amount_foreign).
+# 테스트에서는 가짜를 끼운다.
+PaymentsRunner = Callable[[dt.datetime], Awaitable[list[tuple]]]
 
 
 def make_postgres_runner(dsn: str) -> PaymentsRunner:
-    async def run(days: int) -> list[tuple]:
+    async def run(since: dt.datetime) -> list[tuple]:
         async with await psycopg.AsyncConnection.connect(
                 dsn, autocommit=True, options=f"-c statement_timeout={STATEMENT_TIMEOUT_MS}") as conn:
             async with conn.cursor() as cur:
-                await cur.execute(PAYMENTS_SQL, {"days": days, "limit": MAX_ROWS + 1})
+                await cur.execute(PAYMENTS_SQL, {"since": since, "limit": MAX_ROWS + 1})
                 return await cur.fetchall()
 
     return run
@@ -77,19 +81,27 @@ def _row(r: tuple) -> list:
     return [when, merchant, amount, card, "취소" if kind == "cancel" else "승인"]
 
 
-def make_card_payments_tool(runner: PaymentsRunner) -> Tool:
+def period_start(args: dict, now: dt.datetime) -> tuple[dt.datetime, str]:
+    """(언제부터, 화면에 쓸 기간 이름). 이번 달은 한국 시간 1일 0시부터다."""
+    if args.get("period") == "month":
+        return now.astimezone(SEOUL).replace(day=1, hour=0, minute=0, second=0, microsecond=0), "이번 달"
+    days = clamp_days(args.get("days", DEFAULT_DAYS))
+    return now - dt.timedelta(days=days), ("최근 하루" if days == 1 else f"최근 {days}일")
+
+
+def make_card_payments_tool(runner: PaymentsRunner,
+                            now: Callable[[], dt.datetime] = lambda: dt.datetime.now(SEOUL)) -> Tool:
     async def run(args: dict, ctx: ToolContext) -> ToolResult:
-        days = clamp_days(args.get("days", DEFAULT_DAYS))
+        since, period = period_start(args, now())
         try:
-            rows = await runner(days)
+            rows = await runner(since)
         except psycopg.Error:
             return ToolResult(for_llm={"error": "가계부(카드 결제) DB를 읽지 못했어요."})
 
         truncated = len(rows) > MAX_ROWS
         rows = rows[:MAX_ROWS]
-        period = "오늘" if days == 1 else f"최근 {days}일"
         if not rows:
-            return ToolResult(for_llm={"days": days, "count": 0},
+            return ToolResult(for_llm={"period": period, "count": 0},
                               reply=f"{period} 카드 결제가 없어요.")
 
         total, foreign_only = summarize(rows)
@@ -98,7 +110,7 @@ def make_card_payments_tool(runner: PaymentsRunner) -> Tool:
         if foreign_only:
             reply += f" 원화 금액을 모르는 해외 결제 {foreign_only}건은 합계에 넣지 않았어요."
         return ToolResult(
-            for_llm={"days": days, "count": len(rows), "totalKrw": total,
+            for_llm={"period": period, "count": len(rows), "totalKrw": total,
                      "foreignOnly": foreign_only, "truncated": truncated},
             blocks=[blocks.table(["일시", "가게", "금액(원)", "카드", "구분"], [_row(r) for r in rows], title=title)],
             reply=reply,
@@ -107,11 +119,15 @@ def make_card_payments_tool(runner: PaymentsRunner) -> Tool:
     return Tool(
         name="card_payments",
         label="가계부(카드 결제)",
-        description="카드 승인 알림으로 모은 집 카드 결제(신한, 토스, 하나)를 최근 며칠 동안 보여 준다. "
+        description="카드 승인 알림으로 모은 집 카드 결제(신한, 토스, 하나)를 최근 며칠 또는 이번 달 동안 보여 준다. "
                     "결제 목록은 화면 표로 나가고, 결과로는 건수와 합계(원)만 받는다. 취소는 합계에서 뺐다.",
         parameters={
             "type": "object",
-            "properties": {"days": {"type": "integer", "description": f"최근 며칠(1~{MAX_DAYS}). 기본 {DEFAULT_DAYS}"}},
+            "properties": {
+                "period": {"type": "string", "enum": ["days", "month"],
+                           "description": "month면 이번 달 1일부터(days는 무시). 기본 days"},
+                "days": {"type": "integer", "description": f"최근 며칠(1~{MAX_DAYS}). 기본 {DEFAULT_DAYS}"},
+            },
         },
         run=run,
     )
