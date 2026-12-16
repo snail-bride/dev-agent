@@ -11,7 +11,7 @@ export const QUICK_ACTIONS = [
   { icon: '\uD83D\uDCB0', label: '이번 달 합계', text: '/가계부 이번달' },
 ]
 
-const ChatInput = forwardRef(function ChatInput({ onSend, onImageAttach, pendingImages, onRemoveImage, onQuick, commands = [], disabled }, ref) {
+const ChatInput = forwardRef(function ChatInput({ onSend, onImageAttach, pendingImages, onRemoveImage, onQuick, commands = [], disabled, allowImages = true }, ref) {
   const [text, setText] = useState('')
   const textareaRef = useRef(null)
   const fileInputRef = useRef(null)
@@ -68,8 +68,10 @@ const ChatInput = forwardRef(function ChatInput({ onSend, onImageAttach, pending
     e.target.value = ''
   }
 
+  // allowImages가 false면(방) 끌어 놓은 사진도 받지 않는다
   const handleDrop = (e) => {
     e.preventDefault()
+    if (!allowImages) return
     const files = Array.from(e.dataTransfer.files).filter(f => f.type.startsWith('image/'))
     if (files.length > 0) onImageAttach(files)
   }
@@ -112,12 +114,16 @@ const ChatInput = forwardRef(function ChatInput({ onSend, onImageAttach, pending
       )}
 
       <div className="input-row" onDrop={handleDrop} onDragOver={e => e.preventDefault()}>
-        <button className="attach-btn" onClick={() => fileInputRef.current?.click()} disabled={disabled} title="이미지 첨부">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/>
-          </svg>
-        </button>
-        <input ref={fileInputRef} type="file" accept="image/*" multiple onChange={handleFileSelect} style={{ display: 'none' }} />
+        {allowImages && (
+          <>
+            <button className="attach-btn" onClick={() => fileInputRef.current?.click()} disabled={disabled} title="이미지 첨부">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/>
+              </svg>
+            </button>
+            <input ref={fileInputRef} type="file" accept="image/*" multiple onChange={handleFileSelect} style={{ display: 'none' }} />
+          </>
+        )}
 
         <textarea
           ref={textareaRef}

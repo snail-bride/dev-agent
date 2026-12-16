@@ -1,0 +1,24 @@
+/* 사람끼리 대화방. 메시지 모양은 App.css를 그대로 쓰고 방에서만 다른 것만 둔다. */
+.room-title {
+  position: sticky; top: 0; z-index: 1;
+  padding: 10px 0;
+  background: var(--bg-primary);
+  border-bottom: 1px solid var(--border-color);
+  font-size: 14px; font-weight: 600;
+  color: var(--text-primary);
+}
+.room-empty { color: var(--text-muted); font-size: 13px; padding: 24px 0; text-align: center; }
+
+/* 내 글은 오른쪽, 상대 글과 하모하모 결과는 왼쪽 */
+.room-view .user-message { flex-direction: row-reverse; }
+.room-view .user-message .message-role { justify-content: flex-end; }
+.room-view .user-message .message-content { text-align: right; white-space: pre-wrap; }
+.room-view .other-message .message-content { white-space: pre-wrap; }
+
+/* 상대 아바타(이름 첫 글자)와 '누가 실행' 표시 */
+.other-avatar {
+  background: var(--purple-subtle);
+  color: var(--purple);
+  border: 1px solid rgba(188, 140, 255, 0.2);
+}
+.ran-by { font-size: 11px; font-weight: 400; color: var(--text-muted); }
