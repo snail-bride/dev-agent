@@ -12,11 +12,14 @@ from app.agent.conversations import MemoryConversationRepo
 from app.agent.conversations_pg import PostgresConversationRepo
 from app.agent.service import AgentService
 from app.agent.tools import ToolRegistry
-from app.api import agent, health, shares
+from app.api import agent, health, rooms, shares
 from app.api.exception_handler import generic_exception_handler
 from app.config import Settings, settings
 from app.llm.factory import create_chat_llm
 from app.middleware.request_id import RequestIdMiddleware
+from app.rooms.service import RoomService
+from app.rooms.store import MemoryRoomStore
+from app.rooms.store_pg import PostgresRoomStore
 from app.tools.app_client import AppClient
 from app.tools.blur import make_blur_tool
 from app.tools import card_payments
@@ -71,15 +74,26 @@ async def build_conversations(cfg: Settings):
     return repo
 
 
+async def build_room_store(cfg: Settings):
+    if not cfg.chat_db_dsn:
+        logger.warning("CHAT_DB_DSN이 없어 사람끼리 대화를 메모리에 둔다(재시작하면 사라진다)")
+        return MemoryRoomStore()
+    store = PostgresRoomStore(cfg.chat_db_dsn)
+    await store.migrate()
+    logger.info("room store: postgres")
+    return store
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # blur 동영상 업로드는 오래 걸릴 수 있어 쓰기 제한을 넉넉히 둔다
     async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, write=300.0)) as http:
         clients = build_app_clients(settings, http)
         app.state.blur_client = clients.get("blur")  # 모자이크 미리보기를 본인에게 내보낼 때 쓴다
+        registry = build_registry(settings, http, clients)  # AI 대화와 방이 같은 도구 레지스트리를 쓴다
         app.state.agent_service = AgentService(
-            llm=create_chat_llm(), registry=build_registry(settings, http, clients),
-            conversations=await build_conversations(settings))
+            llm=create_chat_llm(), registry=registry, conversations=await build_conversations(settings))
+        app.state.room_service = RoomService(await build_room_store(settings), registry)
         yield
 
 
@@ -97,6 +111,7 @@ app.add_exception_handler(Exception, generic_exception_handler)
 app.include_router(health.router)
 app.include_router(agent.router)
 app.include_router(shares.router)
+app.include_router(rooms.router)
 
 # 채팅 화면(web/ 빌드 결과). API와 같은 주소에서 내보내야 oauth2-proxy 하나로 로그인과 X-Forwarded-Email이 이어진다.
 # 라우터보다 뒤에 둬야 /agent, /health가 먼저 잡힌다.

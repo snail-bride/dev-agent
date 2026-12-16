@@ -99,7 +99,7 @@ async def test_help_unknown_and_disabled():
     assert "/온습도" in help_.answer and "/모자이크 (사진 첨부)" in help_.answer
     assert "꺼져 있어요" in help_.answer  # blur는 등록 안 됨
     assert help_.used_tools == []
-    assert "명령어는 없어요" in (await service.answer("/없는거", ME)).answer
+    assert "`/없는거` 명령어는 없어요" in (await service.answer("/없는거", ME)).answer
     assert (await service.answer("/가리기", ME)).answer == "이 기능은 지금 꺼져 있어요."
     assert "명령어" in (await service.answer("/", ME)).answer
 

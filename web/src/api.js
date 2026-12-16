@@ -61,6 +61,13 @@ export async function getShared(token) {
   return res.json()
 }
 
+// 사람끼리 대화(가족). 로그인한 사람 기준으로 서버가 멤버 여부를 확인한다.
+export const listPeople = () => getJson('/people')
+export const openRoom = (email) => postJson('/rooms', { with: email })
+export const getRoomMessages = (id, after = null) =>
+  getJson(`/rooms/${encodeURIComponent(id)}/messages${after === null ? '' : `?after=${after}`}`)
+export const sendRoomMessage = (id, text) => postJson(`/rooms/${encodeURIComponent(id)}/messages`, { text })
+
 export async function fetchCommands() {
   try {
     const res = await fetch('/commands')

@@ -12,6 +12,8 @@ export default defineConfig({
       '/conversations': 'http://localhost:8000',
       '/blur': 'http://localhost:8000',
       '/shares': 'http://localhost:8000',
+      '/people': 'http://localhost:8000',
+      '/rooms': 'http://localhost:8000',
       '/api/s': 'http://localhost:8000',
     },
   },

@@ -17,8 +17,10 @@ function uniqueTools(usedTools) {
   return [...new Set(usedTools || [])]
 }
 
+// role: 'user'(나), 'agent'(에이전트/하모하모), 'other'(방의 상대), 'error'.
+// label은 에이전트 이름(방에서는 '하모하모'), ranBy는 방에서 명령어를 실행한 사람 이름이다.
 export default function ChatMessage({ message, onShare }) {
-  const { role, content, usedTools, blocks, imagePreviews, imageCount, timestamp, messageId } = message
+  const { role, content, usedTools, blocks, imagePreviews, imageCount, timestamp, messageId, label = '에이전트', ranBy, senderName } = message
 
   if (role === 'error') {
     return (
@@ -64,6 +66,21 @@ export default function ChatMessage({ message, onShare }) {
     )
   }
 
+  if (role === 'other') {
+    return (
+      <div className="message other-message">
+        <div className="message-avatar other-avatar">{(senderName || '?').slice(0, 1)}</div>
+        <div className="message-body">
+          <div className="message-role">
+            <span>{senderName}</span>
+            <span className="timestamp">{formatTime(timestamp)}</span>
+          </div>
+          <div className="message-content">{content}</div>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="message agent-message">
       <div className="message-avatar agent-avatar">
@@ -76,7 +93,8 @@ export default function ChatMessage({ message, onShare }) {
       </div>
       <div className="message-body">
         <div className="message-role">
-          <span style={{ color: 'var(--green)' }}>에이전트</span>
+          <span style={{ color: 'var(--green)' }}>{label}</span>
+          {ranBy && <span className="ran-by">{ranBy}님이 실행</span>}
           {uniqueTools(usedTools).map(t => (
             <span key={t} className={`tool-badge ${t}`}>{TOOL_LABELS[t] || t}</span>
           ))}

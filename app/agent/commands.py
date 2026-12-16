@@ -134,9 +134,16 @@ _TOOL_OF = {"모자이크": "blur", "영수증": "receipt", "온습도": "climat
             "가계부": "card_payments"}
 
 
-def help_text(registry: ToolRegistry) -> str:
-    lines = ["쓸 수 있는 명령어예요. 명령어가 아닌 질문은 AI가 답해요."]
+AI_HELP_HEADER = "쓸 수 있는 명령어예요. 명령어가 아닌 질문은 AI가 답해요."
+ROOM_HELP_HEADER = "이 방에서 쓸 수 있는 명령어예요. 결과는 방의 모두가 봐요."
+
+
+def help_text(registry: ToolRegistry, only: frozenset[str] | None = None, header: str = AI_HELP_HEADER) -> str:
+    # only를 주면 그 대표 이름의 명령어만 보여 준다(방 도움말)
+    lines = [header]
     for c in COMMANDS:
+        if only is not None and c.names[0] not in only:
+            continue
         off = "" if _TOOL_OF[c.names[0]] in registry.names() else " (지금은 꺼져 있어요)"
         lines.append(f"- `{c.usage}`: {c.description}{off}")
     return "\n".join(lines)
@@ -157,8 +164,29 @@ async def run_command(text: str, ctx: ToolContext, registry: ToolRegistry) -> tu
         return "help", ToolResult(for_llm={}, reply=help_text(registry))
     command = find(name)
     if command is None:
-        return "unknown", ToolResult(for_llm={}, reply=f"/{name} 명령어는 없어요.\n\n" + help_text(registry))
+        return "unknown", ToolResult(for_llm={}, reply=f"`/{name}` 명령어는 없어요.\n\n" + help_text(registry))
     tool = _TOOL_OF[command.names[0]]
     if tool not in registry.names():
         return "unknown", ToolResult(for_llm={}, reply="이 기능은 지금 꺼져 있어요.")
     return tool, await command.run(args, ctx, registry)
+
+
+# ---- 방(사람끼리 대화): 사진이 필요 없는 조회 명령어만 허용한다 ---------------------
+ROOM_COMMANDS: frozenset[str] = frozenset({"가계부", "온습도", "조회"})
+
+
+def _room_help(registry: ToolRegistry) -> str:
+    return help_text(registry, only=ROOM_COMMANDS, header=ROOM_HELP_HEADER)
+
+
+async def run_room_command(text: str, ctx: ToolContext, registry: ToolRegistry) -> tuple[str, ToolResult]:
+    """방에서 '/이름 인자…'를 실행한다. 반환 규칙은 run_command와 같고, 허용 밖 명령어는 'blocked'다."""
+    parts = text[1:].split()
+    if not parts or parts[0].lower() in ("도움말", "help", "?"):
+        return "help", ToolResult(for_llm={}, reply=_room_help(registry))
+    command = find(parts[0])
+    if command is None:
+        return "unknown", ToolResult(for_llm={}, reply=f"`/{parts[0]}` 명령어는 없어요.\n\n" + _room_help(registry))
+    if command.names[0] not in ROOM_COMMANDS:
+        return "blocked", ToolResult(for_llm={}, reply="이 명령어는 하모하모 대화에서만 써요.")
+    return await run_command(text, ctx, registry)

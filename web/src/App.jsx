@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback, useReducer } from 'react'
-import { sendMessage, healthCheck, fetchCommands, listConversations, getConversation, deleteConversation, listShares, revokeShare } from './api'
+import { sendMessage, healthCheck, fetchCommands, listConversations, getConversation, deleteConversation, listShares, revokeShare, listPeople, openRoom } from './api'
 import { initialState, reducer, activeChat, canSend, sidebarItems, newChatKey } from './chats'
 import Sidebar from './components/Sidebar'
 import ChatMessage from './components/ChatMessage'
@@ -7,6 +7,7 @@ import ChatInput from './components/ChatInput'
 import Header from './components/Header'
 import WelcomeScreen from './components/WelcomeScreen'
 import ShareDialog from './components/ShareDialog'
+import RoomView from './components/RoomView'
 import './App.css'
 
 // 사진만 보내고 글을 안 쓴 경우. 에이전트가 무엇을 할지 되묻는다.
@@ -28,6 +29,12 @@ export default function App() {
   const [shares, setShares] = useState([])
   // 공유 창을 연 답의 message_id. null이면 닫혀 있다.
   const [shareTarget, setShareTarget] = useState(null)
+  // 사람끼리 대화. 사이드바 탭('ai'|'people'), 사람 목록, 열린 방({id, name}). 방이 열려 있으면 AI 대화 대신 방을 보여 준다.
+  const [tab, setTab] = useState('ai')
+  const [people, setPeople] = useState([])
+  const [activeRoom, setActiveRoom] = useState(null)
+  // 방을 여는 사이 다른 곳으로 갔으면 늦게 온 결과로 방을 열지 않는다
+  const roomSeq = useRef(0)
 
   const scrollToBottom = useCallback(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -46,6 +53,38 @@ export default function App() {
     listShares().then(setShares).catch(() => {})
   }, [])
   useEffect(() => { refreshShares() }, [refreshShares])
+
+  // 앱이 뜰 때 한 번 부른다. 서버는 이 호출로 로그인한 사람을 목록에 기록한다.
+  const refreshPeople = useCallback(() => {
+    listPeople().then(setPeople).catch(() => {})
+  }, [])
+  useEffect(() => { refreshPeople() }, [refreshPeople])
+
+  const handleTab = (next) => {
+    setTab(next)
+    if (next === 'people') refreshPeople()
+  }
+
+  // 사람을 누르면 그 사람과의 방을 연다(없으면 서버가 만든다)
+  const openPerson = async (person) => {
+    setSidebarOpen(false)
+    const seq = ++roomSeq.current
+    try {
+      const { id } = await openRoom(person.email)
+      if (seq !== roomSeq.current) return
+      setActiveRoom({ id, name: person.name })
+      refreshPeople()
+    } catch (err) {
+      if (seq !== roomSeq.current) return
+      setActiveRoom(null)
+      dispatch({ type: 'noted', message: errorMessage(err) })
+    }
+  }
+
+  const closeRoom = () => {
+    roomSeq.current++
+    setActiveRoom(null)
+  }
 
   const errorMessage = (err) => ({ role: 'error', content: err.message, timestamp: new Date() })
 
@@ -68,6 +107,7 @@ export default function App() {
   // (답을 기다리는 중이거나 아직 못 본 답이 있다). 서버에는 보낸 메시지가 아직 없으니 그대로 연다.
   const openConversation = async (item) => {
     setSidebarOpen(false)
+    closeRoom()
     if (item.active) return
     const seq = ++openSeq.current
     if (item.key) {
@@ -171,13 +211,17 @@ export default function App() {
     openSeq.current++
     setPendingImages([])
     setSidebarOpen(false)
+    closeRoom()
     dispatch({ type: 'started', key: newChatKey() })
   }
 
   return (
     <div className="layout">
     <Sidebar
-      conversations={sidebarItems(state, conversations)}
+      // 방이 열려 있으면 AI 대화는 하나도 '보는 중'이 아니다(누르면 그 대화로 돌아간다)
+      conversations={activeRoom
+        ? sidebarItems(state, conversations).map(c => ({ ...c, active: false }))
+        : sidebarItems(state, conversations)}
       open={sidebarOpen}
       onSelect={openConversation}
       onNew={handleClear}
@@ -185,55 +229,64 @@ export default function App() {
       onClose={() => setSidebarOpen(false)}
       shares={shares}
       onRevoke={handleRevoke}
+      tab={tab}
+      onTab={handleTab}
+      people={people}
+      onOpenPerson={openPerson}
+      activeRoomId={activeRoom?.id ?? null}
     />
     <div className="app">
       <Header isConnected={isConnected} onClear={handleClear} onMenu={() => setSidebarOpen(true)} />
 
-      <main className="chat-area">
-        {chat.messages.length === 0 && !chat.pending ? (
-          <WelcomeScreen onPick={handlePick} />
-        ) : (
-          // 대화를 바꾸면 메시지 컴포넌트를 새로 만든다(같은 자리의 다른 메시지가 상태를 물려받지 않게)
-          <div className="messages-container" key={state.activeKey}>
-            {chat.messages.map((msg, i) => (
-              <ChatMessage key={i} message={msg} onShare={setShareTarget} />
-            ))}
+      {activeRoom ? (
+        <RoomView key={activeRoom.id} room={activeRoom} commands={commands} onSent={refreshPeople} />
+      ) : (<>
+        <main className="chat-area">
+          {chat.messages.length === 0 && !chat.pending ? (
+            <WelcomeScreen onPick={handlePick} />
+          ) : (
+            // 대화를 바꾸면 메시지 컴포넌트를 새로 만든다(같은 자리의 다른 메시지가 상태를 물려받지 않게)
+            <div className="messages-container" key={state.activeKey}>
+              {chat.messages.map((msg, i) => (
+                <ChatMessage key={i} message={msg} onShare={setShareTarget} />
+              ))}
 
-            {chat.pending && (
-              <div className="message agent-message">
-                <div className="message-avatar agent-avatar">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <path d="M12 2a4 4 0 0 1 4 4v2H8V6a4 4 0 0 1 4-4z"/>
-                    <rect x="3" y="8" width="18" height="12" rx="2"/>
-                    <circle cx="9" cy="14" r="1.5"/>
-                    <circle cx="15" cy="14" r="1.5"/>
-                  </svg>
-                </div>
-                <div className="message-body">
-                  <div className="thinking-indicator">
-                    <div className="thinking-dots">
-                      <span></span><span></span><span></span>
+              {chat.pending && (
+                <div className="message agent-message">
+                  <div className="message-avatar agent-avatar">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <path d="M12 2a4 4 0 0 1 4 4v2H8V6a4 4 0 0 1 4-4z"/>
+                      <rect x="3" y="8" width="18" height="12" rx="2"/>
+                      <circle cx="9" cy="14" r="1.5"/>
+                      <circle cx="15" cy="14" r="1.5"/>
+                    </svg>
+                  </div>
+                  <div className="message-body">
+                    <div className="thinking-indicator">
+                      <div className="thinking-dots">
+                        <span></span><span></span><span></span>
+                      </div>
+                      <span className="thinking-text">처리 중...</span>
                     </div>
-                    <span className="thinking-text">처리 중...</span>
                   </div>
                 </div>
-              </div>
-            )}
-            <div ref={messagesEndRef} />
-          </div>
-        )}
-      </main>
+              )}
+              <div ref={messagesEndRef} />
+            </div>
+          )}
+        </main>
 
-      <ChatInput
-        ref={inputRef}
-        onQuick={handlePick}
-        commands={commands}
-        onSend={handleSend}
-        onImageAttach={handleImageAttach}
-        pendingImages={pendingImages}
-        onRemoveImage={removeImage}
-        disabled={!canSend(state)}
-      />
+        <ChatInput
+          ref={inputRef}
+          onQuick={handlePick}
+          commands={commands}
+          onSend={handleSend}
+          onImageAttach={handleImageAttach}
+          pendingImages={pendingImages}
+          onRemoveImage={removeImage}
+          disabled={!canSend(state)}
+        />
+      </>)}
     </div>
     {shareTarget && (
       <ShareDialog messageId={shareTarget} onClose={() => setShareTarget(null)} onCreated={refreshShares} />
