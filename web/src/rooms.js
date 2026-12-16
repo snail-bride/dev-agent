@@ -17,6 +17,14 @@ export function lastId(list) {
   return list.length ? Math.max(...list.map((m) => m.id)) : null
 }
 
+// 받아 오기 커서를 GET 응답으로만 앞으로 옮긴다. 보낸 글(POST 응답)의 id로 옮기면
+// 그 사이 상대가 쓴 글을 건너뛰게 된다. 커서는 줄어들지 않는다.
+export function nextCursor(cursor, fetched) {
+  const last = lastId(fetched)
+  if (last === null) return cursor
+  return cursor === null ? last : Math.max(cursor, last)
+}
+
 // 서버 메시지를 화면 메시지로. sender가 null이면 하모하모, mine이면 내 글, 아니면 상대 글.
 export function toScreen(m) {
   if (m.sender === null) {

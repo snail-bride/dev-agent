@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { getRoomMessages, sendRoomMessage } from '../api'
-import { mergeMessages, lastId, toScreen, ROOM_POLL_MS } from '../rooms'
+import { mergeMessages, nextCursor, toScreen, ROOM_POLL_MS } from '../rooms'
 import ChatMessage from './ChatMessage'
 import ChatInput from './ChatInput'
 import './RoomView.css'
@@ -9,7 +9,8 @@ const NO_IMAGES = []
 const noop = () => {}
 
 // 사람끼리 대화방. 메시지는 chats.js가 아니라 이 화면이 들고 있다.
-// 열면 전부 받아 오고, 열어 둔 동안 ROOM_POLL_MS마다 마지막 id 뒤의 글만 받아 온다.
+// 열면 전부 받아 오고, 열어 둔 동안 ROOM_POLL_MS마다 커서 뒤의 글만 받아 온다.
+// 커서는 받아 오기(GET) 응답으로만 옮긴다. 보낸 글의 id로 옮기면 그 사이 상대가 쓴 글을 건너뛴다.
 // 탭이 백그라운드거나 이전 요청이 아직 끝나지 않았으면 그 차례는 건너뛴다.
 export default function RoomView({ room, commands = [], onSent }) {
   // 서버 메시지(id 오름차순). 화면 모양으로는 그릴 때 바꾼다.
@@ -17,6 +18,11 @@ export default function RoomView({ room, commands = [], onSent }) {
   const [errors, setErrors] = useState([])
   const [sending, setSending] = useState(false)
   const messagesRef = useRef([])
+  // 받아 오기 커서(after 값). GET 응답만 앞으로 옮긴다.
+  const cursorRef = useRef(null)
+  // 지금 방의 받아 오기 함수. 보낸 뒤 한 번 바로 받아 올 때 쓴다.
+  const pollRef = useRef(noop)
+  const inputRef = useRef(null)
   // 지금 열린 방 id. 늦게 온 응답이 다른 방 것이면 버린다.
   const roomRef = useRef(room.id)
   const endRef = useRef(null)
@@ -32,28 +38,37 @@ export default function RoomView({ room, commands = [], onSent }) {
     const id = room.id
     roomRef.current = id
     messagesRef.current = []
+    cursorRef.current = null
     setMessages([])
     setErrors([])
     setSending(false)
 
-    let inFlight = true
-    getRoomMessages(id)
-      .then(r => { if (roomRef.current === id) merge(r.messages) })
-      .catch(err => { if (roomRef.current === id) addError(err) })
-      .finally(() => { inFlight = false })
+    let inFlight = false
+    const fetchAfterCursor = (onError) => {
+      if (inFlight) return
+      inFlight = true
+      getRoomMessages(id, cursorRef.current)
+        .then(r => {
+          if (roomRef.current !== id) return
+          cursorRef.current = nextCursor(cursorRef.current, r.messages)
+          merge(r.messages)
+        })
+        .catch(err => { if (roomRef.current === id) onError(err) })
+        .finally(() => { inFlight = false })
+    }
+
+    fetchAfterCursor(addError)
+    // 받아 오기 실패는 3초마다 쌓이지 않게 화면에 붙이지 않는다. 다음 차례에 다시 받는다.
+    const poll = () => fetchAfterCursor(noop)
+    pollRef.current = poll
 
     const timer = setInterval(() => {
-      if (document.hidden || inFlight) return
-      inFlight = true
-      getRoomMessages(id, lastId(messagesRef.current))
-        .then(r => { if (roomRef.current === id) merge(r.messages) })
-        // 받아 오기 실패는 3초마다 쌓이지 않게 화면에 붙이지 않는다. 다음 차례에 다시 받는다.
-        .catch(() => {})
-        .finally(() => { inFlight = false })
+      if (!document.hidden) poll()
     }, ROOM_POLL_MS)
 
     return () => {
       clearInterval(timer)
+      if (pollRef.current === poll) pollRef.current = noop
       if (roomRef.current === id) roomRef.current = null
     }
   }, [room.id, merge])
@@ -70,10 +85,15 @@ export default function RoomView({ room, commands = [], onSent }) {
     try {
       const r = await sendRoomMessage(id, body)
       if (roomRef.current !== id) return
+      // 보낸 글은 바로 보여 주되 커서는 옮기지 않고, 커서부터 한 번 받아 와 그 사이 상대 글을 채운다
       merge(r.messages)
+      pollRef.current()
       onSent?.()
     } catch (err) {
-      if (roomRef.current === id) addError(err)
+      if (roomRef.current !== id) return
+      addError(err)
+      // ChatInput은 보내자마자 입력을 비우므로, 실패하면 쓴 글을 되돌려 놓는다
+      inputRef.current?.fill(text)
     } finally {
       if (roomRef.current === id) setSending(false)
     }
@@ -110,6 +130,8 @@ export default function RoomView({ room, commands = [], onSent }) {
       </main>
 
       <ChatInput
+        ref={inputRef}
+        placeholder="메시지를 보내세요. /가계부 같은 명령어도 돼요"
         onQuick={(a) => handleSend(a.text)}
         commands={commands.filter(c => c.room)}
         onSend={handleSend}

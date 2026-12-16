@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mergeMessages, lastId, toScreen, ROOM_POLL_MS } from './rooms.js'
+import { mergeMessages, lastId, nextCursor, toScreen, ROOM_POLL_MS } from './rooms.js'
 
 test('합칠 때 id로 중복을 없애고 id 오름차순으로 둔다', () => {
   const merged = mergeMessages([{ id: 1 }, { id: 3 }], [{ id: 3 }, { id: 2 }])
@@ -46,4 +46,24 @@ test('내 글은 user, 상대 글은 other(보낸 사람 이름 포함)', () => 
 
 test('받아 오기 간격은 3초', () => {
   assert.equal(ROOM_POLL_MS, 3000)
+})
+
+test('보낸 글의 id는 받아 오기 커서를 옮기지 않는다', () => {
+  // 커서 10, 화면에는 10이 있고 내가 보낸 12가 붙었다. 그 사이 상대가 11을 썼다.
+  let cursor = 10
+  let screen = mergeMessages([{ id: 10 }], [{ id: 12 }])
+  // 다음 받아 오기는 after=cursor(10)로 가서 11, 12를 받는다
+  assert.equal(cursor, 10)
+  const fetched = [{ id: 11 }, { id: 12 }]
+  screen = mergeMessages(screen, fetched)
+  cursor = nextCursor(cursor, fetched)
+  assert.deepEqual(screen.map((m) => m.id), [10, 11, 12])
+  assert.equal(cursor, 12)
+})
+
+test('커서: 받아 온 것이 없으면 그대로, 처음(null)이면 받아 온 마지막 id', () => {
+  assert.equal(nextCursor(10, []), 10)
+  assert.equal(nextCursor(null, []), null)
+  assert.equal(nextCursor(null, [{ id: 3 }, { id: 5 }]), 5)
+  assert.equal(nextCursor(7, [{ id: 5 }]), 7)
 })

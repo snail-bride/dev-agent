@@ -164,7 +164,7 @@ async def run_command(text: str, ctx: ToolContext, registry: ToolRegistry) -> tu
         return "help", ToolResult(for_llm={}, reply=help_text(registry))
     command = find(name)
     if command is None:
-        return "unknown", ToolResult(for_llm={}, reply=f"/{name} 명령어는 없어요.\n\n" + help_text(registry))
+        return "unknown", ToolResult(for_llm={}, reply=f"`/{name}` 명령어는 없어요.\n\n" + help_text(registry))
     tool = _TOOL_OF[command.names[0]]
     if tool not in registry.names():
         return "unknown", ToolResult(for_llm={}, reply="이 기능은 지금 꺼져 있어요.")
@@ -186,7 +186,7 @@ async def run_room_command(text: str, ctx: ToolContext, registry: ToolRegistry) 
         return "help", ToolResult(for_llm={}, reply=_room_help(registry))
     command = find(parts[0])
     if command is None:
-        return "unknown", ToolResult(for_llm={}, reply=f"/{parts[0]} 명령어는 없어요.\n\n" + _room_help(registry))
+        return "unknown", ToolResult(for_llm={}, reply=f"`/{parts[0]}` 명령어는 없어요.\n\n" + _room_help(registry))
     if command.names[0] not in ROOM_COMMANDS:
         return "blocked", ToolResult(for_llm={}, reply="이 명령어는 하모하모 대화에서만 써요.")
     return await run_command(text, ctx, registry)

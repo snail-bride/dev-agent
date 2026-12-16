@@ -127,8 +127,12 @@ async def test_other_member_message_lands_while_command_runs():
     rid = await store.open_pair("me@x", "w@x")
 
     task = asyncio.create_task(service.send(rid, "me@x", "/온습도"))
-    while not calls:
-        await asyncio.sleep(0)  # 명령어가 돌기 시작할 때까지
+
+    async def started():
+        while not calls:
+            await asyncio.sleep(0)  # 명령어가 돌기 시작할 때까지
+
+    await asyncio.wait_for(started(), 2)  # 회귀가 나면 멈추지 않고 실패하게
     await service.send(rid, "w@x", "잠깐")
     mid = [m.content for m in await service.messages(rid, "w@x", None)]
     assert mid == ["/온습도", "잠깐"]
@@ -136,3 +140,28 @@ async def test_other_member_message_lands_while_command_runs():
     gate.set()
     await task
     assert [m.content for m in await service.messages(rid, "w@x", None)] == ["/온습도", "잠깐", "온습도예요"]
+
+
+def test_command_that_raises_saves_apology(store, calls, caplog):
+    async def broken(args, ctx):
+        raise RuntimeError("db down")
+
+    empty = {"type": "object", "properties": {}}
+    service = RoomService(store, ToolRegistry([Tool("climate", "온습도", empty, broken)]))
+    app.dependency_overrides[get_room_service] = lambda: service
+    try:
+        client = TestClient(app)
+        rid = _open(client)
+        with caplog.at_level("ERROR"):
+            res = client.post(f"/rooms/{rid}/messages", json={"text": "/온습도"}, headers=ME)
+        seen = client.get(f"/rooms/{rid}/messages", headers=W).json()["messages"]
+    finally:
+        app.dependency_overrides.clear()
+
+    assert res.status_code == 200
+    sent, reply = res.json()["messages"]
+    assert sent["content"] == "/온습도"
+    assert reply["sender"] is None and reply["ran_by"] == "me@x" and reply["used_tools"] == []
+    assert reply["content"] == "명령어를 실행하다 문제가 생겼어요. 잠시 뒤 다시 해 주세요."
+    assert any(r.exc_info for r in caplog.records)
+    assert [m["content"] for m in seen] == ["/온습도", reply["content"]]

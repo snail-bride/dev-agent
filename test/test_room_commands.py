@@ -64,7 +64,7 @@ async def test_room_unknown_command():
     tool, result = await commands.run_room_command("/없는거", ToolContext("me@x", audience=("me@x",)), _registry([]))
 
     assert tool == "unknown"
-    assert result.reply.startswith("/없는거 명령어는 없어요.")
+    assert result.reply.startswith("`/없는거` 명령어는 없어요.")
     assert "/모자이크" not in result.reply
 
 

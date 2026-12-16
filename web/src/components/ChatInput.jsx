@@ -11,7 +11,9 @@ export const QUICK_ACTIONS = [
   { icon: '\uD83D\uDCB0', label: '이번 달 합계', text: '/가계부 이번달' },
 ]
 
-const ChatInput = forwardRef(function ChatInput({ onSend, onImageAttach, pendingImages, onRemoveImage, onQuick, commands = [], disabled, allowImages = true }, ref) {
+const DEFAULT_PLACEHOLDER = '무엇이든 물어보세요. 명령어는 / 로 시작해요'
+
+const ChatInput = forwardRef(function ChatInput({ onSend, onImageAttach, pendingImages, onRemoveImage, onQuick, commands = [], disabled, allowImages = true, placeholder = DEFAULT_PLACEHOLDER }, ref) {
   const [text, setText] = useState('')
   const textareaRef = useRef(null)
   const fileInputRef = useRef(null)
@@ -130,7 +132,7 @@ const ChatInput = forwardRef(function ChatInput({ onSend, onImageAttach, pending
           value={text}
           onChange={handleTextChange}
           onKeyDown={handleKeyDown}
-          placeholder="무엇이든 물어보세요. 명령어는 / 로 시작해요"
+          placeholder={placeholder}
           rows={1}
           disabled={disabled}
         />
