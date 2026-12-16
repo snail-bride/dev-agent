@@ -104,9 +104,9 @@ receipt-ocr 세션, blur-util 세션, gitops 세션이 상의하고 사용자가
 ### 3.8단계: 사람끼리 대화 (2026-12-16)
 하모하모 안에서 가족끼리 1:1로 이야기한다. AI 대화와 완전히 별개다(테이블, LLM 상태 모두 섞지 않는다). 설계: `docs/superpowers/specs/2026-12-16-family-chat-design.md`.
 - 테이블(앱이 시작할 때 생성, `CHAT_DB_DSN`, 비우면 메모리): `chat_users`(email, first_seen, last_seen), `rooms`(id, pair_key unique), `room_members`(room_id, email), `room_messages`(id, room_id, sender, content, blocks, used_tools, ran_by, created_at). 코드: `app/rooms/`(store, store_pg, service).
-- 사람 목록은 하모하모에 한 번이라도 로그인한 사람이다(요청마다 `chat_users`에 기록). 이름은 email의 `@` 앞. 같은 두 사람의 방은 하나뿐이다.
+- 사람 목록은 하모하모에 한 번이라도 들어온 사람이다(방 API를 부를 때 `chat_users`에 기록하고, 앱은 열 때 `/people`을 부른다). 이름은 email의 `@` 앞. 같은 두 사람의 방은 하나뿐이다.
 - API(`app/api/rooms.py`, 주인은 X-Forwarded-Email, 없으면 401, 참여자가 아닌 방은 404): `GET /people`, `POST /rooms {with}`(목록에 없는 사람이면 404), `GET /rooms/{id}/messages?after=<id>`, `POST /rooms/{id}/messages {text}`(1~2000자).
-- 가족 관문 `app/family.py`: `is_family(email)`가 유일한 판단 지점이고 지금은 늘 참이다. `FAMILY_TOOLS`(card_payments, climate, receipt_query)는 `ToolRegistry.run`에서 실행 전에 `may_see_family_data`를 지난다. AI 대화는 요청한 사람, 사람 방은 방의 모든 참여자가 가족이어야 한다. 아니면 "이 방에서는 가족 데이터를 볼 수 없어요."로 막는다.
+- 가족 관문 `app/family.py`: `is_family(email)`가 유일한 판단 지점이고 지금은 늘 참이다. `FAMILY_TOOLS`(card_payments, climate, receipt_query)는 `ToolRegistry.run`에서 실행 전에 `may_see_family_data`를 지난다. AI 대화는 요청한 사람, 사람 방은 방의 모든 참여자가 가족이어야 한다. 아니면 막는다. 안내는 방에서는 "이 방에서는 가족 데이터를 볼 수 없어요.", AI 대화에서는 "가족만 볼 수 있는 데이터예요."다.
 - 방 명령어: `/`로 시작하면 보낸 글을 저장하고 `run_room_command`로 실행해 "하모하모" 메시지(`ran_by`=보낸 사람)로 저장한다. LLM을 부르지 않고 AI 대화 상태에 넣지 않는다. 허용은 `ROOM_COMMANDS`(`/가계부`, `/온습도`, `/조회`)와 `/도움말`(방용 목록). `/모자이크`, `/영수증`은 "이 명령어는 하모하모 대화에서만 써요."로 막는다. 없는 명령어와 틀린 인자도 같은 규칙으로 안내가 방에 남는다. 방에서 AI 자유 질문은 없다.
 - 화면: 사이드바 위 하모하모/사람 탭, `RoomView`(`web/src/rooms.js`). 열어 둔 동안 3초마다(`ROOM_POLL_MS`) 마지막 id 뒤의 글만 받아 오고, `document.hidden`이면 쉰다. 사진 첨부와 공유 링크 버튼은 방에 없다.
 - 아직 없음: 알림(Web Push, 나중에), 안 읽음·읽음 표시, 사진·파일, 메시지 수정·삭제, 가족 관리(`is_family`만 바꾸면 된다). 공유 pg에 백업이 없는 점은 같다.
