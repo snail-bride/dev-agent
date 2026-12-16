@@ -11,6 +11,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from app import family
 from app.llm.base import ToolSpec
 
 
@@ -26,6 +27,8 @@ class ToolContext:
     """요청마다 하나. 이미지 바이트와 사용자 email은 모델을 거치지 않고 여기로만 흐른다(원칙 1, 4)."""
     user_email: str | None = None
     attachments: list[Attachment] = field(default_factory=list)
+    # 결과를 보게 될 사람들. AI 대화는 비워 두고, 방은 참여자 전원.
+    audience: tuple[str, ...] = ()
 
 
 @dataclass
@@ -81,4 +84,7 @@ class ToolRegistry:
         if tool is None:
             # 모델이 없는 도구를 지어낸 경우. 예외 대신 모델에 알려서 스스로 고치게 한다.
             return ToolResult(for_llm={"error": f"unknown tool: {name}", "available": self.names()})
+        if name in family.FAMILY_TOOLS and not family.may_see_family_data(ctx.user_email, ctx.audience):
+            msg = "이 방에서는 가족 데이터를 볼 수 없어요." if ctx.audience else "가족만 볼 수 있는 데이터예요."
+            return ToolResult(for_llm={"error": msg})
         return await tool.run(args, ctx)
