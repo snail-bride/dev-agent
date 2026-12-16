@@ -4,7 +4,7 @@ import './WelcomeScreen.css'
 const suggestions = [
   // 명령어 예시 3개 + AI에게 묻는 자유 질문 예시 1개
   { icon: '\uD83C\uDF21\uFE0F', label: '/온습도 일주일', text: '/온습도 일주일' },
-  { icon: '\uD83C\uDFEA', label: '/조회 가게별', text: '/조회 가게별' },
+  { icon: '\uD83D\uDCB3', label: '/가계부', text: '/가계부' },
   { icon: '\u2753', label: '/도움말', text: '/도움말' },
   { icon: '\uD83D\uDCAC', label: '지난주 편의점에서 얼마 썼어? (AI)', text: '지난주 편의점에서 얼마 썼어?' },
 ]

@@ -81,6 +81,23 @@ async def _climate(args: list[str], ctx: ToolContext, registry: ToolRegistry) ->
     return _with_default_reply(result, "온습도 추이예요.")
 
 
+# ---- /가계부: ledger 카드 결제 -----------------------------------------------
+DAY_ALIASES = {"오늘": 1, "하루": 1, "일주일": 7, "1주": 7, "한주": 7, "2주": 14, "보름": 15, "한달": 30, "1달": 30}
+
+
+async def _ledger(args: list[str], ctx: ToolContext, registry: ToolRegistry) -> ToolResult:
+    days = 7  # 기본은 최근 1주(2026-12-16 사용자 결정)
+    if args:
+        a = args[0]
+        if a in DAY_ALIASES:
+            days = DAY_ALIASES[a]
+        elif a.removesuffix("일").isdigit():
+            days = int(a.removesuffix("일"))
+        else:
+            return ToolResult(for_llm={}, reply="/가계부 뒤에는 오늘, 일주일, 2주, 한달 또는 14일처럼 써 주세요.")
+    return _with_default_reply(await registry.run("card_payments", {"days": days}, ctx), "카드 결제예요.")
+
+
 # ---- /모자이크, /영수증 --------------------------------------------------------
 async def _blur(args: list[str], ctx: ToolContext, registry: ToolRegistry) -> ToolResult:
     return _with_default_reply(await registry.run("blur", {}, ctx), "모자이크 작업을 만들었어요.")
@@ -108,8 +125,10 @@ COMMANDS: list[Command] = [
     Command(("영수증", "receipt"), "/영수증 (사진 첨부)", "영수증 사진을 읽어 가계부에 넣을 준비를 해요", _receipt),
     Command(("온습도", "climate"), "/온습도 [지금|하루|일주일|한달] [방 이름…]", "집 온습도를 보여 줘요. 기본은 오늘 추이", _climate),
     Command(("조회", "query"), "/조회 [이번달|가게별|월별|품목]", "확인한 영수증을 정해 둔 방식으로 조회해요", _query),
+    Command(("가계부", "카드", "ledger"), "/가계부 [오늘|일주일|2주|한달|N일]", "카드 결제 내역과 합계를 보여 줘요. 기본은 최근 1주", _ledger),
 ]
-_TOOL_OF = {"모자이크": "blur", "영수증": "receipt", "온습도": "climate", "조회": "receipt_query"}
+_TOOL_OF = {"모자이크": "blur", "영수증": "receipt", "온습도": "climate", "조회": "receipt_query",
+            "가계부": "card_payments"}
 
 
 def help_text(registry: ToolRegistry) -> str:

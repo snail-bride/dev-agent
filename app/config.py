@@ -40,6 +40,7 @@ class Settings(BaseSettings):
     receipt_url: str | None = None    # receipt-ocr PR #1 배포 뒤에 정한다
     climate_url: str | None = None    # 클러스터 안: http://room-climate-web.room-climate.svc
     receipts_dsn: str | None = None   # pg-rw.postgres.svc:5432/receipts, role receipts_ro
+    ledger_dsn: str | None = None     # pg-rw.postgres.svc:5432/card, 읽기 전용 role(뷰 agent_card_tx만)
 
     # 대화 기록 저장(기한 없음). 비우면 메모리에 둔다(재시작하면 사라진다)
     chat_db_dsn: str | None = None    # pg-rw.postgres.svc:5432/devagent, role devagent_app

@@ -19,6 +19,7 @@ from app.llm.factory import create_chat_llm
 from app.middleware.request_id import RequestIdMiddleware
 from app.tools.app_client import AppClient
 from app.tools.blur import make_blur_tool
+from app.tools import card_payments
 from app.tools.climate import make_climate_tool
 from app.tools.receipt import make_receipt_tool
 from app.tools.receipt_query import make_postgres_runner, make_receipt_query_tool
@@ -53,6 +54,8 @@ def build_registry(cfg: Settings, http: httpx.AsyncClient, clients: dict[str, Ap
         registry.register(make_climate_tool(clients["room-climate"]))
     if cfg.receipts_dsn:
         registry.register(make_receipt_query_tool(make_postgres_runner(cfg.receipts_dsn)))
+    if cfg.ledger_dsn:
+        registry.register(card_payments.make_card_payments_tool(card_payments.make_postgres_runner(cfg.ledger_dsn)))
 
     logger.info("registered tools: %s", registry.names())
     return registry
