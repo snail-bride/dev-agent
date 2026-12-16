@@ -121,4 +121,6 @@
 ## 관련 작업 (이 설계 밖)
 
 - **영수증 가족 단위 조회:** 사용자 결정(2026-12-16, "아내가 `/조회` 치면 내가 한 것도 나와야 한다"). receipt-ocr의 `my_receipts`, `my_receipt_items` 뷰를 가족 단위로 넓히는 일을 receipt-ocr 세션에 요청했다. 가족이 아닌 사람은 자기 것만 본다.
+  - receipt-ocr 쪽 결정(2026-12-16, PR #9, `sha-e3c1460`, 아직 배포 안 됨): 가족 명단은 Keycloak `family` 그룹이다. `/family`에 바로 든 사람들이 한 가족이고, 하위 그룹 `/family/<이름>`은 각각 따로인 가족이다(처제는 다른 하위 그룹). 앱이 5분마다 서비스 계정으로 읽어 `family_members` 테이블에 옮긴다. 뷰에 `saved_by`(올린 사람 email) 컬럼이 더해진다.
+  - 그래서 나중에 하모하모의 `is_family`를 바꿀 때도 **같은 Keycloak `family` 그룹 구조**를 기준으로 삼는다. "같은 가족인가"(둘이 같은 그룹인가)를 물어야 하므로, 그때는 `is_family(email)` 대신 `same_family(emails)`로 바꾸게 된다. 바꾸는 곳은 여전히 `app/family.py` 하나다.
 - **알림:** 나중에 PWA Web Push로. 사람 메시지가 첫 알림 이벤트 후보다.
