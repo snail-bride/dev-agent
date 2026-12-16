@@ -49,9 +49,10 @@ async def list_commands(service: AgentService = Depends(get_agent_service)) -> l
     enabled = set(service.registry.names())
     return [
         {"name": "/" + c.names[0], "usage": c.usage, "description": c.description,
-         "enabled": commands._TOOL_OF[c.names[0]] in enabled}
+         "enabled": commands._TOOL_OF[c.names[0]] in enabled, "room": c.names[0] in commands.ROOM_COMMANDS}
         for c in commands.COMMANDS
-    ] + [{"name": "/도움말", "usage": "/도움말", "description": "명령어 목록을 보여 줘요", "enabled": True}]
+    ] + [{"name": "/도움말", "usage": "/도움말", "description": "명령어 목록을 보여 줘요", "enabled": True,
+         "room": True}]
 
 
 # ---- 대화 기록 ----------------------------------------------------------------
