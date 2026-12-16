@@ -78,7 +78,7 @@ receipt-ocr 세션, blur-util 세션, gitops 세션이 상의하고 사용자가
 ### 3.5단계: 버튼과 채팅 명령어 (2026-12-11 사용자 결정)
 - 정해진 작업은 LLM 없이 명령어로 바로 실행한다. 무료 등급 하루 호출 수를 쓰지 않고, 영수증 조회는 우리가 쓴 SQL만 실행한다.
 - 명령어(`app/agent/commands.py`): `/모자이크`(별칭 `/가리기`), `/영수증`, `/온습도 [지금|하루|일주일|한달] [방…]`, `/조회 [이번달|가게별|월별|품목]`, `/가계부 [이번달|일주일|2주|한달|N일]`(기본 최근 1주, 별칭 `/카드`), `/도움말`. 영어 별칭도 받는다.
-- 자주 쓰는 것만 입력창 위 버튼으로 둔다: 모자이크, 영수증 정리, 온습도, 이번 달 합계. 버튼은 명령어를 대신 보낼 뿐이다.
+- 자주 쓰는 것만 입력창 위 버튼으로 둔다: 온습도, 가계부, 이번 달 합계. 사진 명령어(모자이크, 영수증)는 버튼 없이 명령어로만 쓴다. 버튼은 명령어를 대신 보낼 뿐이다.
 - 명령어 결과도 대화 기록에 남겨서, 이어지는 자유 질문이 흐름을 안다. 자유 질문만 Gemini가 처리한다.
 - 화면은 `GET /commands`로 목록을 받아 `/` 자동완성에 쓴다.
 
@@ -100,6 +100,16 @@ receipt-ocr 세션, blur-util 세션, gitops 세션이 상의하고 사용자가
 - 공개 API: `GET /s/{token}`(index.html), `GET /api/s/{token}`(스냅숏 JSON). email 헤더를 읽지 않는다. 끊김·만료·없음은 모두 404 "만료됐어요". `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow`, `Referrer-Policy: no-referrer`.
 - 화면: 답마다 "링크 공유" 버튼 → 경고 한 줄과 미리보기를 보고 유효기간을 골라 만든다 → 복사 또는 휴대폰 공유 창. 사이드바 아래 "공유한 링크"에서 끊는다. `main.jsx`가 `/s/...` 주소면 채팅 앱 대신 공유 화면만 그린다(로그인 API를 부르지 않는다).
 - 인프라(gitops): oauth2-proxy `skip_auth_routes`에 `^/s/`, `^/api/s/`, `^/assets/`(공유 화면의 JS·CSS 번들). 요청 수 제한은 ingress에서. 인증을 넓히는 변경이라 푸시 전에 사용자 확인.
+
+### 3.8단계: 사람끼리 대화 (2026-12-16)
+하모하모 안에서 가족끼리 1:1로 이야기한다. AI 대화와 완전히 별개다(테이블, LLM 상태 모두 섞지 않는다). 설계: `docs/superpowers/specs/2026-12-16-family-chat-design.md`.
+- 테이블(앱이 시작할 때 생성, `CHAT_DB_DSN`, 비우면 메모리): `chat_users`(email, first_seen, last_seen), `rooms`(id, pair_key unique), `room_members`(room_id, email), `room_messages`(id, room_id, sender, content, blocks, used_tools, ran_by, created_at). 코드: `app/rooms/`(store, store_pg, service).
+- 사람 목록은 하모하모에 한 번이라도 로그인한 사람이다(요청마다 `chat_users`에 기록). 이름은 email의 `@` 앞. 같은 두 사람의 방은 하나뿐이다.
+- API(`app/api/rooms.py`, 주인은 X-Forwarded-Email, 없으면 401, 참여자가 아닌 방은 404): `GET /people`, `POST /rooms {with}`(목록에 없는 사람이면 404), `GET /rooms/{id}/messages?after=<id>`, `POST /rooms/{id}/messages {text}`(1~2000자).
+- 가족 관문 `app/family.py`: `is_family(email)`가 유일한 판단 지점이고 지금은 늘 참이다. `FAMILY_TOOLS`(card_payments, climate, receipt_query)는 `ToolRegistry.run`에서 실행 전에 `may_see_family_data`를 지난다. AI 대화는 요청한 사람, 사람 방은 방의 모든 참여자가 가족이어야 한다. 아니면 "이 방에서는 가족 데이터를 볼 수 없어요."로 막는다.
+- 방 명령어: `/`로 시작하면 보낸 글을 저장하고 `run_room_command`로 실행해 "하모하모" 메시지(`ran_by`=보낸 사람)로 저장한다. LLM을 부르지 않고 AI 대화 상태에 넣지 않는다. 허용은 `ROOM_COMMANDS`(`/가계부`, `/온습도`, `/조회`)와 `/도움말`(방용 목록). `/모자이크`, `/영수증`은 "이 명령어는 하모하모 대화에서만 써요."로 막는다. 없는 명령어와 틀린 인자도 같은 규칙으로 안내가 방에 남는다. 방에서 AI 자유 질문은 없다.
+- 화면: 사이드바 위 하모하모/사람 탭, `RoomView`(`web/src/rooms.js`). 열어 둔 동안 3초마다(`ROOM_POLL_MS`) 마지막 id 뒤의 글만 받아 오고, `document.hidden`이면 쉰다. 사진 첨부와 공유 링크 버튼은 방에 없다.
+- 아직 없음: 알림(Web Push, 나중에), 안 읽음·읽음 표시, 사진·파일, 메시지 수정·삭제, 가족 관리(`is_family`만 바꾸면 된다). 공유 pg에 백업이 없는 점은 같다.
 
 ### 4단계: 배포
 - 이 세션은 클러스터를 직접 바꾸지 않는다. Dockerfile과 이미지 빌드까지만 하고, 배포는 gitops 세션에 요청한다.
