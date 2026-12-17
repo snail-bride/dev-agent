@@ -89,6 +89,11 @@
   background: var(--bg-primary);
 }
 .share-note { color: var(--text-muted); font-size: 12px; }
+.share-buttons { display: flex; gap: 8px; }
+.share-secondary:disabled { opacity: 0.5; cursor: default; }
+/* 캡처되는 카드. 그림만 받아도 어디서 온 건지 알 수 있게 아래에 이름을 둔다 */
+.share-capture { padding: 4px; background: var(--bg-primary); }
+.share-capture-brand { margin-top: 10px; text-align: right; color: var(--text-muted); font-size: 11px; }
 .share-error { color: var(--red); font-size: 13px; }
 .share-actions, .share-result { display: flex; align-items: center; gap: 8px; }
 .share-actions { justify-content: space-between; }

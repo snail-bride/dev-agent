@@ -90,7 +90,9 @@ async def test_shares_snapshot_list_revoke_and_cascade(repo):
     assert await repo.find_message(user.id, "me@x") is None  # 사용자 질문은 공유하지 않는다
     conv_id, snap = await repo.find_message(agent.id, "me@x")
     assert conv_id == "c3" and snap.question == "온습도 보여줘"
-    assert snap.blocks == [{"type": "chart", "title": "온습도", "series": []}]  # 사진과 홈랩 링크는 빠진다
+    # 홈랩 링크는 빠지고 사진은 경로만 남는다
+    assert snap.blocks == [{"type": "chart", "title": "온습도", "series": []},
+                           {"type": "image", "src": "/blur/jobs/j/files/f/preview", "caption": ""}]
 
     later = dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=7)
     token = await repo.create_share("me@x", conv_id, agent.id, snap, later)
@@ -98,7 +100,7 @@ async def test_shares_snapshot_list_revoke_and_cascade(repo):
         await repo.create_share("other@x", conv_id, agent.id, snap, later)
 
     shared = await repo.get_share(token)
-    assert shared["content"] == "22도예요" and shared["blocks"] == snap.blocks
+    assert shared["content"] == "22도예요" and shared["blocks"] == snap.blocks and shared["owner"] == "me@x"
     assert [s["token"] for s in await repo.list_shares("me@x")] == [token]
     assert await repo.list_shares("other@x") == []
 
