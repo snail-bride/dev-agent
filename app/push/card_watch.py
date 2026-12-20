@@ -142,7 +142,8 @@ class CardWatcher:
             if now - r.inserted_at > STALE or r.inserted_at - r.approved_at > LATE:
                 self._sent[r.id] = now
                 continue
-            # 보내기가 끝난 뒤에 적는다. 저장소 오류로 끝나면 적지 않아서 다음 확인(5분 창)이 다시 집는다
+            # 보내기가 끝난 뒤에 적는다. 저장소 오류면 예외가 tick 밖으로 나가 마지막 id도 그대로라,
+            # 다음 확인이 id > 마지막 id로 다시 집는다(들어온 지 30분이 될 때까지)
             sent += await self._send(r)
             self._sent[r.id] = now
 
