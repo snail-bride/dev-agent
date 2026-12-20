@@ -8,6 +8,7 @@ import Header from './components/Header'
 import WelcomeScreen from './components/WelcomeScreen'
 import ShareDialog from './components/ShareDialog'
 import RoomView from './components/RoomView'
+import { openTarget, viewing, urlFor, currentEndpoint } from './push'
 import './App.css'
 
 // 사진만 보내고 글을 안 쓴 경우. 에이전트가 무엇을 할지 되묻는다.
@@ -35,6 +36,12 @@ export default function App() {
   const [activeRoom, setActiveRoom] = useState(null)
   // 방을 여는 사이 다른 곳으로 갔으면 늦게 온 결과로 방을 열지 않는다
   const roomSeq = useRef(0)
+  // 알림을 눌러 연 주소(/?c=, /?room=). 처음 그릴 때 한 번만 읽는다.
+  const [initialTarget] = useState(() => openTarget(window.location.search))
+  // 서비스 워커가 "지금 무엇을 보고 있나"를 물으면 답하는 값. 그릴 때마다 최신으로 둔다.
+  const view = viewing({ chatId: chat.id, pending: chat.pending, roomId: activeRoom?.id ?? null })
+  const viewRef = useRef(view)
+  viewRef.current = view
 
   const scrollToBottom = useCallback(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -80,6 +87,38 @@ export default function App() {
       dispatch({ type: 'noted', message: errorMessage(err) })
     }
   }
+
+  // 알림을 눌러 열었으면 그 대화나 방을 연다. 방은 사람 목록에서 이름을 찾는다(없으면 첫 화면 그대로).
+  useEffect(() => {
+    if (!initialTarget) return
+    if (initialTarget.type === 'conversation') {
+      openConversation({ id: initialTarget.id })
+    } else {
+      listPeople().then((list) => {
+        setPeople(list)
+        const person = list.find((p) => p.room_id === initialTarget.id)
+        if (person) openPerson(person)
+      }).catch(() => {})
+    }
+    // 처음 한 번만
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialTarget])
+
+  // 보는 곳이 바뀌면 주소를 맞춘다. 새로 고침 때 같은 화면을 다시 여는 용도로만 쓴다
+  // (서비스 워커는 Client.url이 아니라 아래 메시지로 보는 곳을 묻는다).
+  const viewUrl = urlFor(view)
+  useEffect(() => {
+    if (window.location.pathname + window.location.search !== viewUrl) window.history.replaceState(null, '', viewUrl)
+  }, [viewUrl])
+
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return
+    const onMessage = (e) => {
+      if (e.data?.type === 'hamo-viewing?') e.ports[0]?.postMessage(viewRef.current)
+    }
+    navigator.serviceWorker.addEventListener('message', onMessage)
+    return () => navigator.serviceWorker.removeEventListener('message', onMessage)
+  }, [])
 
   const closeRoom = () => {
     roomSeq.current++
@@ -180,7 +219,9 @@ export default function App() {
     setPendingImages([])
 
     try {
-      const response = await sendMessage(text.trim() || PHOTO_ONLY_QUESTION, files, conversationId)
+      // 이 기기의 구독이 있으면 같이 보낸다. 답이 끝나면 이 기기로만 알림이 온다
+      const pushEndpoint = await currentEndpoint()
+      const response = await sendMessage(text.trim() || PHOTO_ONLY_QUESTION, files, conversationId, pushEndpoint)
       const agentMsg = {
         role: 'agent',
         content: response.answer || '',
