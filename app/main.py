@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from pathlib import Path
 from collections.abc import AsyncIterator
@@ -17,6 +18,7 @@ from app.api.exception_handler import generic_exception_handler
 from app.config import Settings, settings
 from app.llm.factory import create_chat_llm
 from app.middleware.request_id import RequestIdMiddleware
+from app.push.card_watch import CardWatcher, PostgresCardSource
 from app.push.sender import PushSender, check_vapid
 from app.push.store import MemoryPushStore
 from app.push.store_pg import PostgresPushStore
@@ -109,6 +111,15 @@ async def build_push(cfg: Settings) -> tuple[PushSender | None, object | None, s
     return PushSender(store, cfg.vapid_private_key, cfg.vapid_subject), store, cfg.vapid_public_key
 
 
+def start_card_watch(cfg: Settings, push: PushSender | None) -> asyncio.Task | None:
+    """카드 결제 알림 감시. 알림, LEDGER_DSN, CARD_OWNER_EMAIL이 모두 있을 때만 돈다(주인이 비면 내 결제가 나에게 가므로)."""
+    if push is None or not cfg.ledger_dsn or not cfg.card_owner_email:
+        logger.info("카드 알림 감시를 돌리지 않는다(알림·LEDGER_DSN·CARD_OWNER_EMAIL 중 빠진 것이 있다)")
+        return None
+    watcher = CardWatcher(PostgresCardSource(cfg.ledger_dsn), push.store, push, cfg.card_owner_email)
+    return asyncio.create_task(watcher.run())
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # blur 동영상 업로드는 오래 걸릴 수 있어 쓰기 제한을 넉넉히 둔다
@@ -121,7 +132,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             llm=create_chat_llm(), registry=registry, conversations=await build_conversations(settings),
             push=app.state.push)
         app.state.room_service = RoomService(await build_room_store(settings), registry, push=app.state.push)
-        yield
+        card_watch = start_card_watch(settings, app.state.push)
+        try:
+            yield
+        finally:
+            if card_watch is not None:
+                card_watch.cancel()
 
 
 app = FastAPI(lifespan=lifespan)
