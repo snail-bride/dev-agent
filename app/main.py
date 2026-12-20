@@ -118,8 +118,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         registry = build_registry(settings, http, clients)  # AI 대화와 방이 같은 도구 레지스트리를 쓴다
         app.state.push, _, app.state.push_public_key = await build_push(settings)
         app.state.agent_service = AgentService(
-            llm=create_chat_llm(), registry=registry, conversations=await build_conversations(settings))
-        app.state.room_service = RoomService(await build_room_store(settings), registry)
+            llm=create_chat_llm(), registry=registry, conversations=await build_conversations(settings),
+            push=app.state.push)
+        app.state.room_service = RoomService(await build_room_store(settings), registry, push=app.state.push)
         yield
 
 

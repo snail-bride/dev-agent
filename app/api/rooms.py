@@ -62,9 +62,10 @@ async def open_room(body: OpenRoom, me: str = Depends(current_user),
 
 
 @router.get("/rooms/{room_id}/messages", summary="방의 글 받아 오기(after 뒤의 것만)")
-async def get_messages(room_id: str, after: int | None = None, me: str = Depends(current_user),
+async def get_messages(room_id: str, after: int | None = None, active: int = 0, me: str = Depends(current_user),
                        service: RoomService = Depends(get_room_service)) -> dict:
-    msgs = await service.messages(room_id, me, after)
+    # active=1: 화면에 포커스가 있고 최근 60초 안에 입력이 있었다(쓰는 중). 이때 받아 간 글은 알림을 보내지 않는다
+    msgs = await service.messages(room_id, me, after, bool(active))
     if msgs is None:
         raise HTTPException(status_code=404, detail="대화방을 찾을 수 없어요")
     members = await service.store.members(room_id) or []
