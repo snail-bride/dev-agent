@@ -14,6 +14,7 @@ export default defineConfig({
       '/shares': 'http://localhost:8000',
       '/people': 'http://localhost:8000',
       '/rooms': 'http://localhost:8000',
+      '/push': 'http://localhost:8000',
       '/api/s': 'http://localhost:8000',
     },
   },

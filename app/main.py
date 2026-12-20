@@ -12,11 +12,14 @@ from app.agent.conversations import MemoryConversationRepo
 from app.agent.conversations_pg import PostgresConversationRepo
 from app.agent.service import AgentService
 from app.agent.tools import ToolRegistry
-from app.api import agent, health, rooms, shares
+from app.api import agent, health, push, rooms, shares
 from app.api.exception_handler import generic_exception_handler
 from app.config import Settings, settings
 from app.llm.factory import create_chat_llm
 from app.middleware.request_id import RequestIdMiddleware
+from app.push.sender import PushSender, check_vapid
+from app.push.store import MemoryPushStore
+from app.push.store_pg import PostgresPushStore
 from app.rooms.service import RoomService
 from app.rooms.store import MemoryRoomStore
 from app.rooms.store_pg import PostgresRoomStore
@@ -84,6 +87,28 @@ async def build_room_store(cfg: Settings):
     return store
 
 
+async def build_push(cfg: Settings) -> tuple[PushSender | None, object | None, str | None]:
+    """(보내기, 저장소, VAPID 공개 키). 키가 없거나 서명 시험이 실패하면 (None, None, None): 알림 기능 전체를 끈다.
+
+    알림 켜기가 성공하는데 알림이 하나도 안 오는 상태를 막으려고 시작할 때 한 번 서명해 본다.
+    """
+    if not (cfg.vapid_private_key and cfg.vapid_public_key):
+        logger.warning("VAPID 키가 없어 알림을 끈다")
+        return None, None, None
+    problem = check_vapid(cfg.vapid_private_key, cfg.vapid_public_key, cfg.vapid_subject)
+    if problem:
+        logger.error("알림을 끈다: %s", problem)
+        return None, None, None
+    if cfg.chat_db_dsn:
+        store = PostgresPushStore(cfg.chat_db_dsn)
+        await store.migrate()
+    else:
+        logger.warning("CHAT_DB_DSN이 없어 알림 구독을 메모리에 둔다(재시작하면 사라진다)")
+        store = MemoryPushStore()
+    logger.info("push: on")
+    return PushSender(store, cfg.vapid_private_key, cfg.vapid_subject), store, cfg.vapid_public_key
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # blur 동영상 업로드는 오래 걸릴 수 있어 쓰기 제한을 넉넉히 둔다
@@ -91,6 +116,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         clients = build_app_clients(settings, http)
         app.state.blur_client = clients.get("blur")  # 모자이크 미리보기를 본인에게 내보낼 때 쓴다
         registry = build_registry(settings, http, clients)  # AI 대화와 방이 같은 도구 레지스트리를 쓴다
+        app.state.push, _, app.state.push_public_key = await build_push(settings)
         app.state.agent_service = AgentService(
             llm=create_chat_llm(), registry=registry, conversations=await build_conversations(settings))
         app.state.room_service = RoomService(await build_room_store(settings), registry)
@@ -112,6 +138,7 @@ app.include_router(health.router)
 app.include_router(agent.router)
 app.include_router(shares.router)
 app.include_router(rooms.router)
+app.include_router(push.router)
 
 # 채팅 화면(web/ 빌드 결과). API와 같은 주소에서 내보내야 oauth2-proxy 하나로 로그인과 X-Forwarded-Email이 이어진다.
 # 라우터보다 뒤에 둬야 /agent, /health가 먼저 잡힌다.
