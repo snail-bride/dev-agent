@@ -39,6 +39,14 @@ export function urlBase64ToUint8Array(base64) {
   return Uint8Array.from(atob(padded), (ch) => ch.charCodeAt(0))
 }
 
+// 구독을 만든 VAPID 공개 키(subscription.options.applicationServerKey)가 지금 서버 키와 같은지
+export function sameKey(buffer, base64) {
+  if (!buffer || !base64) return false
+  const a = new Uint8Array(buffer)
+  const b = urlBase64ToUint8Array(base64)
+  return a.length === b.length && a.every((v, i) => v === b[i])
+}
+
 export const pushSupported = () =>
   typeof navigator !== 'undefined' && 'serviceWorker' in navigator && typeof window !== 'undefined' &&
   'PushManager' in window && 'Notification' in window
@@ -55,15 +63,13 @@ export async function currentEndpoint() {
   }
 }
 
-// [이 기기에서 알림 켜기]: 권한을 묻고 구독해 서버에 등록한다. 등록한 endpoint를 돌려준다.
-export async function enablePush() {
-  if (!pushSupported()) throw new Error('이 브라우저는 알림을 받을 수 없어요')
-  const config = await getPushConfig()
-  if (!config.enabled) throw new Error('지금은 알림을 쓸 수 없어요')
-  const permission = await Notification.requestPermission()
-  if (permission !== 'granted') throw new Error('브라우저 설정에서 알림을 허용해 주세요')
-  const reg = await navigator.serviceWorker.ready
+// 구독을 지금 서버 키로 맞추고(다르면 지우고 새로) 서버에 등록한다(같은 endpoint면 주인이 지금 로그인한 사람으로 바뀐다).
+async function registerWith(reg, config) {
   let sub = await reg.pushManager.getSubscription()
+  if (sub && !sameKey(sub.options?.applicationServerKey, config.public_key)) {
+    await sub.unsubscribe()
+    sub = null
+  }
   if (!sub) {
     sub = await reg.pushManager.subscribe({
       userVisibleOnly: true,
@@ -73,4 +79,31 @@ export async function enablePush() {
   const json = sub.toJSON()
   await savePushSubscription({ endpoint: json.endpoint, keys: json.keys })
   return json.endpoint
+}
+
+// [이 기기에서 알림 켜기]: 권한을 묻고 구독해 서버에 등록한다. 등록한 endpoint를 돌려준다.
+export async function enablePush() {
+  if (!pushSupported()) throw new Error('이 브라우저는 알림을 받을 수 없어요')
+  const config = await getPushConfig()
+  if (!config.enabled) throw new Error('지금은 알림을 쓸 수 없어요')
+  const permission = await Notification.requestPermission()
+  if (permission !== 'granted') throw new Error('브라우저 설정에서 알림을 허용해 주세요')
+  const reg = await navigator.serviceWorker.getRegistration()
+  if (!reg) throw new Error('알림을 준비하지 못했어요. 새로고침한 뒤 다시 눌러 주세요')
+  return registerWith(reg, config)
+}
+
+// 앱이 뜰 때와 알림 설정을 열 때: 이미 켠 기기면 서버에 다시 등록한다(다른 계정으로 로그인, 서버가 구독을 잃음,
+// VAPID 키가 바뀜을 화면 조작 없이 바로잡는다). 등록에 성공하면 endpoint, 켜지 않은 기기거나 실패하면 null.
+export async function syncPush() {
+  if (!pushSupported() || Notification.permission !== 'granted') return null
+  try {
+    const reg = await navigator.serviceWorker.getRegistration()
+    if (!reg || !(await reg.pushManager.getSubscription())) return null
+    const config = await getPushConfig()
+    if (!config.enabled) return null
+    return await registerWith(reg, config)
+  } catch {
+    return null
+  }
 }

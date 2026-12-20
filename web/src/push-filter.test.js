@@ -35,3 +35,9 @@ test('카드 결제는 늘 띄운다', () => {
 test('묻기 시간 제한은 1초', () => {
   assert.equal(ASK_TIMEOUT_MS, 1000)
 })
+
+test('보이는 창에 묻다가 오류가 나면 창이 없는 것으로 본다(알림을 띄운다)', async () => {
+  const { repliesOrEmpty } = globalThis.hamoPush
+  assert.deepEqual(await repliesOrEmpty(async () => { throw new Error('x') }), [])
+  assert.deepEqual(await repliesOrEmpty(async () => [{ type: 'none' }]), [{ type: 'none' }])
+})

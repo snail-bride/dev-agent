@@ -60,6 +60,21 @@ def test_allowed_endpoint():
     assert not allowed_endpoint("not a url")
 
 
+def test_allowed_endpoint_rejects_parser_confusion():
+    # urlsplit과 requests(urllib3)가 호스트를 다르게 읽는 주소(검토 Important 2)
+    assert not allowed_endpoint("https://10.0.0.5\\@fcm.googleapis.com/x")
+    assert not allowed_endpoint("https://internal.svc:8443\\@fcm.googleapis.com/x")
+    assert not allowed_endpoint("https://evil.example\\.notify.windows.com/x")
+    assert not allowed_endpoint("https://user@fcm.googleapis.com/x")
+    assert not allowed_endpoint("https://fcm.googleapis.com/x y")
+    assert not allowed_endpoint("https://fcm.googleapis.com/x\tz")
+
+
+def test_default_send_does_not_follow_redirects():
+    from app.push.sender import _no_redirect_session
+    assert _no_redirect_session().max_redirects == 0
+
+
 def test_check_vapid_ok_and_mismatch():
     priv, pub = _keys()
     _, other_pub = _keys()

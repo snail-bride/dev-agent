@@ -43,7 +43,7 @@ self.addEventListener('push', (event) => {
     data = { body: event.data?.text() }
   }
   event.waitUntil((async () => {
-    if (!self.hamoPush.shouldShow(data, await visibleReplies())) return
+    if (!self.hamoPush.shouldShow(data, await self.hamoPush.repliesOrEmpty(visibleReplies))) return
     await self.registration.showNotification(data.title || '하모하모', {
       body: data.body || '',
       icon: '/icons/icon-192.png',

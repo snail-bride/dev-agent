@@ -112,6 +112,16 @@ async def test_skips_stale_and_late_rows_but_advances():
 
 
 @pytest.mark.asyncio
+async def test_owner_match_ignores_case():
+    w, source, store, send = await _setup([row(1)])
+    w.owner_email = "Me@X"  # 설정과 로그인 email이 대소문자만 다르다
+    await w.tick()
+    source.rows.append(row(2))
+    await w.tick()
+    assert [c["endpoint"][-1] for c in send.calls] == ["2"]
+
+
+@pytest.mark.asyncio
 async def test_no_owner_recipient_when_only_owner_subscribed():
     w, source, store, send = await _setup([row(1)])
     await store.delete("https://fcm.googleapis.com/fcm/send/2")

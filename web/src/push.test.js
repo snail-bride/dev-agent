@@ -35,3 +35,11 @@ test('urlFor: 새로 고침 때 같은 화면을 여는 주소', () => {
 test('urlBase64ToUint8Array: VAPID 공개 키를 바이트로', () => {
   assert.deepEqual([...urlBase64ToUint8Array('AQID_-8')], [1, 2, 3, 255, 239])
 })
+
+test('sameKey: 구독을 만든 VAPID 키가 지금 서버 키와 같은지', async () => {
+  const { sameKey } = await import('./push.js')
+  const bytes = Uint8Array.from([1, 2, 3, 255, 239])
+  assert.equal(sameKey(bytes.buffer, 'AQID_-8'), true)
+  assert.equal(sameKey(bytes.buffer, 'AQIE_-8'), false)
+  assert.equal(sameKey(null, 'AQID_-8'), false)
+})

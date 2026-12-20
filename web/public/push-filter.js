@@ -22,5 +22,14 @@
     return !replies.some((r) => blocks(payload, r))
   }
 
-  root.hamoPush = { shouldShow, ASK_TIMEOUT_MS }
+  // 묻다가 오류가 나면 창이 없는 것으로 본다. 알림이 안 오는 것이 더 나쁜 실패다.
+  async function repliesOrEmpty(getReplies) {
+    try {
+      return await getReplies()
+    } catch {
+      return []
+    }
+  }
+
+  root.hamoPush = { shouldShow, repliesOrEmpty, ASK_TIMEOUT_MS }
 })(globalThis)

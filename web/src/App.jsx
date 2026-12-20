@@ -8,7 +8,7 @@ import Header from './components/Header'
 import WelcomeScreen from './components/WelcomeScreen'
 import ShareDialog from './components/ShareDialog'
 import RoomView from './components/RoomView'
-import { openTarget, viewing, urlFor, currentEndpoint } from './push'
+import { openTarget, viewing, urlFor, currentEndpoint, syncPush } from './push'
 import './App.css'
 
 // 사진만 보내고 글을 안 쓴 경우. 에이전트가 무엇을 할지 되묻는다.
@@ -110,6 +110,9 @@ export default function App() {
   useEffect(() => {
     if (window.location.pathname + window.location.search !== viewUrl) window.history.replaceState(null, '', viewUrl)
   }, [viewUrl])
+
+  // 이미 알림을 켠 기기면 뜰 때 한 번 서버에 다시 등록한다(주인 바뀜, 서버가 구독을 잃음, 키 바뀜)
+  useEffect(() => { syncPush() }, [])
 
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return

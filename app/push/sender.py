@@ -40,13 +40,21 @@ SendFn = Callable[[dict, str, dict, int, dict], int]
 
 
 def allowed_endpoint(url: str) -> bool:
+    # 실제로 요청을 보내는 requests(urllib3)와 urlsplit은 역슬래시, userinfo(@)를 다르게 읽는다.
+    # 그런 글자가 있으면 거절하고, 두 파서가 같은 호스트를 읽을 때만 받는다.
+    if not url or any(ch in url for ch in "\\@") or any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in url):
+        return False
     try:
+        from urllib3.util import parse_url
         parts = urlsplit(url)
         port = parts.port
+        other = parse_url(url)
     except ValueError:
         return False
     host = (parts.hostname or "").lower()
     if parts.scheme != "https" or port not in (None, 443) or not host:
+        return False
+    if (other.host or "").lower() != host or other.port not in (None, 443) or other.auth:
         return False
     return host in _EXACT_HOSTS or any(host.endswith(s) for s in _SUFFIX_HOSTS)
 
@@ -86,12 +94,22 @@ def check_vapid(private_key: str, public_key: str, subject: str) -> str | None:
     return None
 
 
+def _no_redirect_session():
+    """푸시 서비스가 리다이렉트로 다른 곳(클러스터 안쪽 주소)에 넘기더라도 따라가지 않는다."""
+    import requests
+    session = requests.Session()
+    session.max_redirects = 0
+    return session
+
+
 def _webpush_send(private_key: str) -> SendFn:
+    session = _no_redirect_session()
+
     def send(sub_info: dict, data: str, claims: dict, ttl: int, headers: dict) -> int:
         from pywebpush import WebPushException, webpush
         try:
             res = webpush(sub_info, data=data, vapid_private_key=private_key, vapid_claims=claims,
-                          ttl=ttl, headers=headers, timeout=10)
+                          ttl=ttl, headers=headers, timeout=10, requests_session=session)
             return res.status_code
         except WebPushException as e:
             if e.response is not None:

@@ -155,7 +155,8 @@ class CardWatcher:
 
     async def _send(self, row: CardRow) -> int:
         owner = card_owner(row, self.owner_email)
-        to = [e for e in await self.store.subscriber_emails() if e != owner and self.family(e)]
+        # email은 대소문자를 가리지 않는다(설정과 로그인 email이 대소문자만 달라도 내 결제가 나에게 가면 안 된다)
+        to = [e for e in await self.store.subscriber_emails() if e.lower() != owner.lower() and self.family(e)]
         if not to:
             return 0
         payload = make_payload("card", "카드 결제", card_body(row), "/", f"card-{row.id}")

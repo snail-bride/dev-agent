@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { getPushConfig, getPushPrefs, putPushPrefs } from '../api'
-import { currentEndpoint, enablePush, pushSupported } from '../push'
+import { enablePush, pushSupported, syncPush } from '../push'
 
 // 사이드바 맨 아래 "🔔 알림". 이 기기 알림 켜기(권한 + 구독 등록)와 종류별 켜기/끄기.
 // 종류별 설정은 사람 단위라 다른 기기에도 같이 적용된다. 이 기기 켜기는 기기마다 한 번씩 한다.
@@ -25,7 +25,8 @@ export default function NotifySettings() {
         setConfig(c)
         if (!c.enabled) return
         setPrefs(await getPushPrefs())
-        setDeviceOn(Boolean(await currentEndpoint()) && Notification.permission === 'granted')
+        // "켜짐"은 서버에 다시 등록까지 성공했을 때만(서버가 구독을 잃었거나 주인이 바뀌었어도 여기서 바로잡힌다)
+        setDeviceOn(Boolean(await syncPush()))
       })
       .catch((err) => setMessage(err.message))
   }, [open, config])
