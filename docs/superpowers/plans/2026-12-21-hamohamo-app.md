@@ -15,7 +15,7 @@
 - 알림 종류 이름(코드, API, 설정 공통): `answer`(답 완료), `room`(가족 채팅), `card`(카드 결제).
 - 설정 이름: `VAPID_PRIVATE_KEY`, `VAPID_PUBLIC_KEY`, `VAPID_SUBJECT`, `CARD_OWNER_EMAIL`, `TWA_CERT_SHA256`(assetlinks에 넣을 서명 인증서 지문, 쉼표로 여러 개). `VAPID_SUBJECT`의 기대값은 정확히 `https://chat.hahamomo.com`.
 - VAPID 키가 없거나 시작할 때 서명 시험이 실패하면 알림 기능 전체가 꺼진다: `GET /push/config`가 `{"enabled": false}`, 다른 `/push/*`는 404 `"알림을 쓸 수 없어요"`, 아무것도 보내지 않는다.
-- 구독 endpoint 허용: `https`이고 호스트가 `fcm.googleapis.com`, `updates.push.services.mozilla.com`, `web.push.apple.com`, `*.notify.windows.com`. 아니면 400 `"알 수 없는 푸시 주소예요"`.
+- 구독 endpoint 허용: `https`이고 호스트가 `fcm.googleapis.com`, `updates.push.services.mozilla.com`, `*.notify.windows.com`(Apple은 구현 검토에서 뺌). 아니면 400 `"알 수 없는 푸시 주소예요"`.
 - 보낼 때 헤더: 세 종류 모두 `Urgency: high`. TTL은 `answer` 86400초, `room` 86400초, `card` 1800초. `Topic`은 `answer`에 대화 id, `room`에 방 id, `card`에는 없음. `vapid_claims`는 보낼 때마다 `{"sub": VAPID_SUBJECT}`를 새로 만든다.
 - 페이로드 JSON: `{kind, title, body, url, tag}`. 본문 글은 80자 넘으면 79자 + `…`.
 - 푸시 서비스 응답 404/410이면 그 구독을 지운다. 다른 실패는 로그만, 다시 보내지 않는다.

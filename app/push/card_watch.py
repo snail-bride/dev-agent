@@ -139,10 +139,12 @@ class CardWatcher:
         for r in rows:
             if r.id in self._sent:
                 continue
-            self._sent[r.id] = now
             if now - r.inserted_at > STALE or r.inserted_at - r.approved_at > LATE:
+                self._sent[r.id] = now
                 continue
+            # 보내기가 끝난 뒤에 적는다. 저장소 오류로 끝나면 적지 않아서 다음 확인(5분 창)이 다시 집는다
             sent += await self._send(r)
+            self._sent[r.id] = now
 
         if rows:
             top = max(r.id for r in rows)

@@ -50,7 +50,7 @@ async def _sender(send, subs=(("a@x", 1),)):
 def test_allowed_endpoint():
     assert allowed_endpoint("https://fcm.googleapis.com/fcm/send/abc")
     assert allowed_endpoint("https://updates.push.services.mozilla.com/wpush/v2/x")
-    assert allowed_endpoint("https://web.push.apple.com/abc")
+    assert not allowed_endpoint("https://web.push.apple.com/abc")  # Safari는 알림 없는 푸시 3번이면 구독을 지운다
     assert allowed_endpoint("https://db5p.notify.windows.com/w/?token=x")
     assert not allowed_endpoint("http://fcm.googleapis.com/fcm/send/abc")
     assert not allowed_endpoint("https://10.0.0.1/fcm/send")
@@ -154,3 +154,16 @@ async def test_spawn_logs_exception_and_drains(caplog):
     sender.spawn(boom())
     await sender.drain()
     assert "boom" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_bookkeeping_error_does_not_stop_other_sends():
+    send = FakeSend()
+    sender, store = await _sender(send, (("a@x", 1), ("b@x", 2)))
+
+    async def broken(endpoint):
+        raise ConnectionError("db write failed")
+
+    store.mark_success = broken
+    assert await sender.notify(["a@x", "b@x"], "card", make_payload("card", "t", "b", "/", "x")) == 2
+    assert len(send.calls) == 2

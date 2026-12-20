@@ -161,3 +161,24 @@ def test_start_card_watch_needs_all_settings():
     assert start_card_watch(Settings(ledger_dsn="x", card_owner_email=None), object()) is None
     assert start_card_watch(Settings(ledger_dsn=None, card_owner_email="me@x"), object()) is None
     assert start_card_watch(Settings(ledger_dsn="x", card_owner_email="me@x"), None) is None
+
+
+@pytest.mark.asyncio
+async def test_store_error_while_sending_retries_next_tick():
+    w, source, store, send = await _setup([row(1)])
+    await w.tick()
+    source.rows.append(row(2))
+    orig = store.subscriber_emails
+    calls = {"n": 0}
+
+    async def flaky():
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise ConnectionError("db down")
+        return await orig()
+
+    store.subscriber_emails = flaky
+    with pytest.raises(ConnectionError):
+        await w.tick()
+    assert await w.tick() == 1
+    assert [c["data"]["tag"] for c in send.calls] == ["card-2"]

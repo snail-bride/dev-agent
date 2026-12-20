@@ -30,7 +30,9 @@ logger = logging.getLogger(__name__)
 TTL: dict[str, int] = {"answer": 86400, "room": 86400, "card": 1800}
 
 # 구독 endpoint로 서버가 나중에 요청을 보낸다. 클러스터 안쪽 주소로 보내게 만들 수 없게 알려진 푸시 서비스만 받는다.
-_EXACT_HOSTS = {"fcm.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com"}
+# Apple(web.push.apple.com)은 뺀다: Safari는 알림을 띄우지 않은 푸시를 세 번 받으면 구독을 지우는데,
+# 우리 서비스 워커는 "보고 있으면 띄우지 않는다". Apple 기기를 지원할 때 다시 정한다(2026-12-21 검토세션 추천).
+_EXACT_HOSTS = {"fcm.googleapis.com", "updates.push.services.mozilla.com"}
 _SUFFIX_HOSTS = (".notify.windows.com",)
 
 CLIP = 80
@@ -153,13 +155,21 @@ class PushSender:
             return 0
         if status in (404, 410):
             logger.info("push 구독이 사라져 지운다(%s)", status)
-            await self.store.delete(sub.endpoint)
+            await self._record(self.store.delete(sub.endpoint))
             return 0
         if not 200 <= status < 300:
             logger.warning("push %s 거절됨: HTTP %s (%s)", kind, status, urlsplit(sub.endpoint).hostname)
             return 0
-        await self.store.mark_success(sub.endpoint)
+        await self._record(self.store.mark_success(sub.endpoint))
         return 1
+
+    @staticmethod
+    async def _record(coro) -> None:
+        # 보낸 뒤의 기록(성공 시각, 사라진 구독 지우기)이 실패해도 나머지 구독에는 계속 보낸다
+        try:
+            await coro
+        except Exception as e:
+            logger.warning("push 기록 실패: %s", e)
 
     def spawn(self, coro: Coroutine[Any, Any, Any]) -> None:
         task = asyncio.create_task(coro)
