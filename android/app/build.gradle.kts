@@ -9,7 +9,7 @@ val keystoreFile: String? = System.getenv("KEYSTORE_FILE")
 
 android {
     namespace = "com.hahamomo.hamohamo"
-    compileSdk = 35
+    compileSdk = 36  // androidx.browser 1.10(android-browser-helper 2.8.0)이 36을 요구한다. targetSdk는 35 그대로
 
     defaultConfig {
         // 바꾸면 업데이트가 아니라 새 앱이 된다. assetlinks.json(서버)의 package_name과 같아야 한다
