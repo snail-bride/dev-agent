@@ -46,7 +46,8 @@ jobs:
       - name: Signing certificate (assetlinks.json의 TWA_CERT_SHA256과 같아야 한다)
         run: |
           apk=$(ls android/app/build/outputs/apk/release/*.apk)
-          "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs "$apk" | tee certs.txt
+          bt=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)
+          "${bt}apksigner" verify --print-certs "$apk" | tee certs.txt
           grep -q 'SHA-256 digest' certs.txt || { echo "APK가 서명되지 않았어요"; exit 1; }
       - uses: actions/upload-artifact@v7
         with:
