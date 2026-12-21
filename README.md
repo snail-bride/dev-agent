@@ -54,14 +54,13 @@
 AWS 인증 정보는 표준 AWS 환경변수/프로파일 방식을
 사용합니다.
 
-### 알림(Web Push)과 하모하모 앱
+### 알림(Web Push)
 
-설계: `docs/superpowers/specs/2026-12-20-hamohamo-app-design.md`. 앱은 `android/README.md`.
+설계: `docs/superpowers/specs/2026-12-20-hamohamo-app-design.md`. 휴대폰에는 Chrome 메뉴의 "앱 설치"로 깐다(TWA 앱은 2026-12-21 폐기).
 
 - `VAPID_PRIVATE_KEY`, `VAPID_PUBLIC_KEY` (Secret `dev-agent-push`): 둘 중 하나라도 없거나, 시작할 때 서명 시험이 실패하면(키 짝이 안 맞음, subject 모양이 틀림) **알림 기능 전체가 꺼진다.** 로그에 `알림을 끈다: <이유>`가 남고, 화면의 "🔔 알림"은 "지금은 알림을 쓸 수 없어요"를 보여 준다.
 - `VAPID_SUBJECT`: 기본 `https://chat.hahamomo.com`. 끝 `/`, 경로, 포트를 붙이지 않는다.
 - `CARD_OWNER_EMAIL`: 카드 결제 주인(이 사람에게는 카드 알림이 가지 않는다). 이것, `LEDGER_DSN`, 알림 중 하나라도 없으면 카드 감시를 돌리지 않는다.
-- `TWA_CERT_SHA256`: 앱 서명 인증서 지문(쉼표로 여러 개). `/.well-known/assetlinks.json`이 내보낸다. 비면 404.
 
 알림 세 종류: 답 완료(질문한 기기로만), 가족 채팅(그 방을 보고 있던 사람 빼고, 5초 뒤), 카드 결제(10초마다 ledger 뷰 `agent_card_tx`를 본다, 내 결제 빼고). 구독과 설정은 `devagent` DB의 `push_subscriptions`, `push_prefs`, `push_state`.
 
