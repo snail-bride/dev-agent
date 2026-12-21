@@ -7,7 +7,7 @@
 - **이유:** APK를 깔 때마다 "출처를 알 수 없음" 경고가 뜨고, 자동 차단 설정을 바꿔야 해서 번거로웠다(사용자 말). 휴대폰에서 Chrome 메뉴의 "앱 설치"(WebAPK)로 써 보니 잘 됐다("잘 되는 것 같다, 폐기하자").
 - **지운 것:**
   - dev-agent 레포: `android/`, CI `android.yml`(`hamohamo-dist` 이미지), 서버의 `/.well-known/assetlinks.json`과 `TWA_CERT_SHA256`
-  - gitops: apps-web의 `/hamohamo` 경로와 `hamohamo-dist`, oauth2-proxy의 assetlinks 로그인 건너뛰기. 로그인 없이 열리는 경로는 다시 0개다.
+  - gitops: apps-web의 `/hamohamo` 경로와 `hamohamo-dist`, oauth2-proxy의 assetlinks 로그인 건너뛰기(gitops `884fd7c`). 로그인 없이 열리는 경로는 이 설계 전과 같아진다(`/health`, 공유 링크, `/assets/`).
 - **남긴 것:** 알림 서버 전부(구독, 보내기, 카드 감시)와 웹의 manifest, `sw.js`, 아이콘, 알림 설정 화면. Chrome 앱이 그대로 쓴다. 알림은 Chrome 앱 이름으로 뜬다.
 
 ## 왜
