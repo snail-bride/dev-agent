@@ -45,5 +45,14 @@ class Settings(BaseSettings):
     # 대화 기록 저장(기한 없음). 비우면 메모리에 둔다(재시작하면 사라진다)
     chat_db_dsn: str | None = None    # pg-rw.postgres.svc:5432/devagent, role devagent_app
 
+    # 알림(Web Push). 키는 Secret dev-agent-push. 키가 없거나 시작할 때 서명 시험이 실패하면 알림 기능 전체를 끈다
+    vapid_private_key: str | None = None
+    vapid_public_key: str | None = None
+    vapid_subject: str = "https://chat.hahamomo.com"  # 끝 '/' 없이. email은 보낼 때마다 푸시 서비스로 가서 쓰지 않는다
+    # 카드 결제 주인. 비면 카드 알림을 돌리지 않는다(주인이 비면 내 결제가 나에게 가므로)
+    card_owner_email: str | None = None
+    # 하모하모 앱 서명 인증서 SHA-256(쉼표로 여러 개). /.well-known/assetlinks.json에 넣는다
+    twa_cert_sha256: str | None = None
+
 
 settings = Settings()

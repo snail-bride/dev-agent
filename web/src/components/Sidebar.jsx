@@ -1,4 +1,5 @@
 import './Sidebar.css'
+import NotifySettings from './NotifySettings'
 
 // 내 대화 목록. 고르면 그 대화를 불러와 이어 간다. 대화는 기한 없이 저장된다.
 // 항목은 chats.js의 sidebarItems가 만든다: 답을 기다리는 대화(pending)와 못 본 답(unread)을 표시한다.
@@ -85,6 +86,7 @@ export default function Sidebar({ conversations, open, onSelect, onNew, onDelete
             )}
           </>
         )}
+        <NotifySettings />
       </aside>
     </>
   )

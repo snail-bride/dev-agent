@@ -21,6 +21,8 @@ async def agent(
         question: Annotated[str, Form(min_length=1, max_length=2000)],
         files: Annotated[list[UploadFile], File()] = [],
         conversation_id: Annotated[str | None, Form(max_length=64)] = None,
+        # 이 기기의 알림 구독 endpoint. 있으면 답이 끝났을 때 이 기기로만 알림을 보낸다
+        push_endpoint: Annotated[str | None, Form(max_length=2048)] = None,
         # 웹 채팅 앞 oauth2-proxy가 넣어 주는 Keycloak email(원칙 4). 로컬 실행에서는 없을 수 있다.
         x_forwarded_email: Annotated[str | None, Header()] = None,
         service: AgentService = Depends(get_agent_service),
@@ -41,7 +43,7 @@ async def agent(
         attachments.append(Attachment(filename=f.filename or "image", content_type=f.content_type, data=data))
 
     ctx = ToolContext(user_email=x_forwarded_email, attachments=attachments)
-    return await service.answer(question, ctx, conversation_id)
+    return await service.answer(question, ctx, conversation_id, push_endpoint)
 
 
 @router.get("/commands", summary="채팅 명령어 목록(화면의 / 자동완성용)")

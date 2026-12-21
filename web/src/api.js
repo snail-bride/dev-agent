@@ -1,9 +1,11 @@
 // 화면과 API는 같은 주소(chat.hahamomo.com)에서 나간다. 로컬 개발에서는 vite가 /agent, /health를 8000으로 넘긴다.
 
-export async function sendMessage(question, files = [], conversationId = null) {
+export async function sendMessage(question, files = [], conversationId = null, pushEndpoint = null) {
   const form = new FormData()
   form.append('question', question)
   if (conversationId) form.append('conversation_id', conversationId)
+  // 이 기기의 알림 구독. 있으면 답이 끝났을 때 이 기기로만 알림이 온다
+  if (pushEndpoint) form.append('push_endpoint', pushEndpoint)
   for (const file of files) form.append('files', file)
 
   const res = await fetch('/agent', { method: 'POST', body: form })
@@ -64,8 +66,14 @@ export async function getShared(token) {
 // 사람끼리 대화(가족). 로그인한 사람 기준으로 서버가 멤버 여부를 확인한다.
 export const listPeople = () => getJson('/people')
 export const openRoom = (email) => postJson('/rooms', { with: email })
-export const getRoomMessages = (id, after = null) =>
-  getJson(`/rooms/${encodeURIComponent(id)}/messages${after === null ? '' : `?after=${after}`}`)
+// active: 쓰는 중(포커스 + 최근 60초 안의 입력). 이때 받아 간 글은 서버가 알림을 보내지 않는다
+export function getRoomMessages(id, after = null, active = false) {
+  const q = new URLSearchParams()
+  if (after !== null) q.set('after', after)
+  if (active) q.set('active', '1')
+  const qs = q.toString()
+  return getJson(`/rooms/${encodeURIComponent(id)}/messages${qs ? `?${qs}` : ''}`)
+}
 export const sendRoomMessage = (id, text) => postJson(`/rooms/${encodeURIComponent(id)}/messages`, { text })
 
 export async function fetchCommands() {
@@ -85,3 +93,10 @@ export async function healthCheck() {
     return false
   }
 }
+
+// 알림(Web Push). 주인은 서버가 로그인한 사람으로 정한다.
+export const getPushConfig = () => getJson('/push/config')
+export const savePushSubscription = (sub) => postJson('/push/subscriptions', sub)
+export const getPushPrefs = () => getJson('/push/prefs')
+export const putPushPrefs = (prefs) =>
+  getJson('/push/prefs', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(prefs) })

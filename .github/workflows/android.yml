@@ -1,0 +1,81 @@
+name: android
+
+# 하모하모 앱(android/)을 만든다. 서명한 APK를 아티팩트로 올리고(gh run download -n hamohamo-apk)
+# 배포 이미지 ghcr.io/snail-bride/hamohamo-dist:sha-<7>를 푸시한다. 홈랩은 이것을
+# https://apps.hahamomo.com/hamohamo/hamohamo.apk 로 내보낸다. ledger의 android.yml(하모수집)과 같은 모양이다.
+on:
+  push:
+    branches: [main]
+    paths: ['android/**', '.github/workflows/android.yml']
+  # PR에서는 빌드와 검사만 하고 이미지는 푸시하지 않는다
+  pull_request:
+    paths: ['android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.11.1'
+      - name: Decode signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          test -n "$KEYSTORE_B64" || { echo "ANDROID_KEYSTORE_B64 secret is missing"; exit 1; }
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+      - name: Build
+        working-directory: android
+        env:
+          KEYSTORE_FILE: ${{ runner.temp }}/release.jks
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: hamohamo
+          VERSION_CODE: ${{ github.run_number }}
+          VERSION_NAME: ${{ github.sha }}
+        run: gradle --no-daemon assembleRelease
+      - name: Signing certificate (assetlinks.json의 TWA_CERT_SHA256과 같아야 한다)
+        run: |
+          apk=$(ls android/app/build/outputs/apk/release/*.apk)
+          bt=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)
+          "${bt}apksigner" verify --print-certs "$apk" | tee certs.txt
+          grep -q 'SHA-256 digest' certs.txt || { echo "APK가 서명되지 않았어요"; exit 1; }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: hamohamo-apk
+          path: android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+      - name: Distribution files
+        run: |
+          mkdir -p android/dist/hamohamo
+          cp android/app/build/outputs/apk/release/*.apk android/dist/hamohamo/hamohamo.apk
+          echo "tag=sha-${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+      - name: Build and check the distribution image
+        run: |
+          docker build --platform linux/amd64 -t "ghcr.io/snail-bride/hamohamo-dist:$tag" android/dist
+          docker run -d --name dist -p 18080:8080 "ghcr.io/snail-bride/hamohamo-dist:$tag"
+          for i in $(seq 1 20); do curl -fs localhost:18080/healthz >/dev/null && break; sleep 0.5; done
+          a=$(curl -fsI localhost:18080/hamohamo/hamohamo.apk)
+          echo "$a" | grep -qi '^content-type: application/vnd.android.package-archive' || { echo "wrong apk type"; echo "$a"; exit 1; }
+          code=$(curl -s -o /dev/null -w '%{http_code}' localhost:18080/hamohamo/)
+          [ "$code" = 403 ] || [ "$code" = 404 ] || { echo "directory listing answered $code"; exit 1; }
+          docker rm -f dist
+      - uses: docker/login-action@v4
+        if: github.event_name != 'pull_request'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push the distribution image
+        if: github.event_name != 'pull_request'
+        # sha 태그만. gitops가 이 태그를 가리킨다. latest는 쓰지 않는다
+        run: docker push "ghcr.io/snail-bride/hamohamo-dist:$tag"

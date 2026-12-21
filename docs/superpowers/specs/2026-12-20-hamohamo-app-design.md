@@ -75,7 +75,7 @@ ledger 앱에도 TWA를 쓸 수 없는 이유: 수집 앱의 핵심(다른 앱 �
   - `push_state`: 카드 확인 위치 같은 작은 값(키, 값).
 - API(주인은 `X-Forwarded-Email`, 없으면 401):
   - `GET /push/config`: VAPID 공개 키
-  - `POST /push/subscriptions` `{endpoint, keys}`: 등록(같은 endpoint면 주인과 키를 갱신). endpoint는 서버가 나중에 요청을 보내는 주소이므로 **`https`이고 호스트가 알려진 푸시 서비스일 때만 받는다**(`fcm.googleapis.com`, `updates.push.services.mozilla.com`, `*.notify.windows.com`, `web.push.apple.com`). 아니면 400. *(검토세션 추천 채택: 클러스터 안쪽 주소로 요청을 보내게 만들 수 없게.)*
+  - `POST /push/subscriptions` `{endpoint, keys}`: 등록(같은 endpoint면 주인과 키를 갱신). endpoint는 서버가 나중에 요청을 보내는 주소이므로 **`https`이고 호스트가 알려진 푸시 서비스일 때만 받는다**(`fcm.googleapis.com`, `updates.push.services.mozilla.com`, `*.notify.windows.com`). 아니면 400. *(검토세션 추천 채택: 클러스터 안쪽 주소로 요청을 보내게 만들 수 없게.)* 역슬래시, `@`, 공백, 제어 문자가 든 주소도 거절하고, 푸시 서비스의 리다이렉트는 따라가지 않는다(구현 검토 2026-12-21). `web.push.apple.com`은 뺐다: Safari는 알림을 띄우지 않은 푸시를 세 번 받으면 구독을 지우는데, 우리는 "보고 있으면 띄우지 않는다". Apple 기기를 지원할 때 다시 정한다. *(검토세션 추천 채택, 2026-12-21)*
   - `DELETE /push/subscriptions` `{endpoint}`: 내 것만 지운다
   - `GET /push/prefs`, `PUT /push/prefs` `{kind: bool, ...}`
 - 보내기는 `pywebpush`, VAPID 키는 새 Secret(`dev-agent-push`, 키 `vapid-private-key`, `vapid-public-key`)으로 gitops 세션에 만들어 봉인해 달라고 요청한다. 설정 이름 `VAPID_PRIVATE_KEY`, `VAPID_PUBLIC_KEY`, `VAPID_SUBJECT`. `VAPID_SUBJECT`는 **끝에 `/` 없이 정확히** `https://chat.hahamomo.com`(email을 넣으면 보낼 때마다 푸시 서비스로 간다. 끝 `/`, 경로, 포트가 붙으면 `py_vapid`가 보낼 때마다 `VapidException`을 낸다).

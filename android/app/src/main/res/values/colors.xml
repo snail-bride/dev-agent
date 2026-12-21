@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- web/public/manifest.webmanifest의 theme/background 색 -->
+    <color name="hamo_bg">#0D1117</color>
+</resources>

@@ -20,6 +20,7 @@ from app.agent.conversations import (ChatMessage, ConversationRepo, MemoryConver
 from app.agent.dto import ChatResponse
 from app.agent.tools import ToolContext, ToolRegistry, ToolResult
 from app.llm.base import ChatLLM, ChatSession, LLMTurn, ToolCall
+from app.push.sender import PushSender, clip, make_payload
 
 logger = logging.getLogger(__name__)
 
@@ -57,8 +58,10 @@ class Conversation:
 
 
 class AgentService:
-    def __init__(self, llm: ChatLLM, registry: ToolRegistry, conversations: ConversationRepo | None = None):
+    def __init__(self, llm: ChatLLM, registry: ToolRegistry, conversations: ConversationRepo | None = None,
+                 push: PushSender | None = None):
         self.llm = llm
+        self.push = push
         self.registry = registry
         self.conversations = conversations or MemoryConversationRepo()
         # 같은 대화에 요청 두 개가 겹치면 뒤의 저장이 앞의 것을 덮는다. 대화마다 하나씩 처리한다(파드 1개 전제).
@@ -69,6 +72,7 @@ class AgentService:
             question: str,
             ctx: ToolContext | None = None,
             conversation_id: str | None = None,
+            push_endpoint: str | None = None,
     ) -> ChatResponse:
         ctx = ctx or ToolContext()
         owner = ctx.user_email or ""
@@ -86,9 +90,23 @@ class AgentService:
             agent_msg = ChatMessage("agent", response.answer, blocks=response.blocks, used_tools=response.used_tools)
             await self.conversations.save_turn(
                 conv.stored, ChatMessage("user", question, image_count=len(ctx.attachments)), agent_msg)
+        self._notify_answered(owner, push_endpoint, conv.stored, response.answer)
         response.conversation_id = conv.stored.id
         response.message_id = agent_msg.id
         return response
+
+    def _notify_answered(self, owner: str, endpoint: str | None, stored: StoredConversation, answer: str) -> None:
+        """답 완료 알림: 질문한 기기(화면이 넘긴 구독 endpoint)로만 보낸다(2026-12-20 사용자 결정).
+
+        그 endpoint가 질문한 사람의 구독인지, 답 완료를 켰는지는 PushSender.notify_endpoint가 본다.
+        그 대화를 지금 보고 있으면 띄우지 않는 것은 서비스 워커가 정한다.
+        """
+        if self.push is None or not endpoint or not owner:
+            return
+        first = next((line for line in (answer or "").splitlines() if line.strip()), "")
+        payload = make_payload("answer", "하모하모 답이 왔어요", f"{stored.title}\n{clip(first)}",
+                               f"/?c={stored.id}", stored.id)
+        self.push.spawn(self.push.notify_endpoint(owner, endpoint, "answer", payload, topic=stored.id))
 
     async def _open(self, conversation_id: str | None, owner: str, question: str) -> Conversation:
         stored = await self.conversations.load(conversation_id, owner) if conversation_id else None

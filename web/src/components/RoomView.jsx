@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { getRoomMessages, sendRoomMessage } from '../api'
 import { mergeMessages, nextCursor, toScreen, ROOM_POLL_MS } from '../rooms'
+import { isActive } from '../push'
 import ChatMessage from './ChatMessage'
 import ChatInput from './ChatInput'
 import './RoomView.css'
@@ -26,6 +27,16 @@ export default function RoomView({ room, commands = [], onSent }) {
   // 지금 열린 방 id. 늦게 온 응답이 다른 방 것이면 버린다.
   const roomRef = useRef(room.id)
   const endRef = useRef(null)
+  // 마지막 키보드·마우스·터치 입력 시각. 받아 오기에 "쓰는 중"(active=1)을 붙일지 정한다.
+  // 쓰는 중에 받아 간 글은 서버가 이 사람에게 알림을 보내지 않는다(PC에서 대화하는 동안 휴대폰이 울리지 않게).
+  const lastInputRef = useRef(Date.now())
+
+  useEffect(() => {
+    const mark = () => { lastInputRef.current = Date.now() }
+    const events = ['keydown', 'pointerdown', 'pointermove', 'wheel', 'touchstart']
+    for (const e of events) window.addEventListener(e, mark, { passive: true })
+    return () => { for (const e of events) window.removeEventListener(e, mark) }
+  }, [])
 
   const merge = useCallback((incoming) => {
     messagesRef.current = mergeMessages(messagesRef.current, incoming)
@@ -47,7 +58,8 @@ export default function RoomView({ room, commands = [], onSent }) {
     const fetchAfterCursor = (onError) => {
       if (inFlight) return
       inFlight = true
-      getRoomMessages(id, cursorRef.current)
+      const active = isActive({ hasFocus: document.hasFocus(), lastInputAt: lastInputRef.current, now: Date.now() })
+      getRoomMessages(id, cursorRef.current, active)
         .then(r => {
           if (roomRef.current !== id) return
           cursorRef.current = nextCursor(cursorRef.current, r.messages)
