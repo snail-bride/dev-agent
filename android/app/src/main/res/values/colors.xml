@@ -2,4 +2,6 @@
 <resources>
     <!-- web/public/manifest.webmanifest의 theme/background 색 -->
     <color name="hamo_bg">#0D1117</color>
+    <!-- 적응형 아이콘 배경. 아이콘 그림(사용자 그림)의 종이색 -->
+    <color name="hamo_icon_bg">#FFFFFF</color>
 </resources>
