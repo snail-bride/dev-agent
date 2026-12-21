@@ -14,7 +14,7 @@ from app.agent.conversations import MemoryConversationRepo
 from app.agent.conversations_pg import PostgresConversationRepo
 from app.agent.service import AgentService
 from app.agent.tools import ToolRegistry
-from app.api import agent, health, push, rooms, shares, well_known
+from app.api import agent, health, push, rooms, shares
 from app.api.exception_handler import generic_exception_handler
 from app.config import Settings, settings
 from app.llm.factory import create_chat_llm
@@ -157,7 +157,6 @@ app.include_router(agent.router)
 app.include_router(shares.router)
 app.include_router(rooms.router)
 app.include_router(push.router)
-app.include_router(well_known.router)  # 정적 마운트보다 앞
 
 # 채팅 화면(web/ 빌드 결과). API와 같은 주소에서 내보내야 oauth2-proxy 하나로 로그인과 X-Forwarded-Email이 이어진다.
 # 라우터보다 뒤에 둬야 /agent, /health가 먼저 잡힌다.

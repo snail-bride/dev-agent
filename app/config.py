@@ -51,8 +51,6 @@ class Settings(BaseSettings):
     vapid_subject: str = "https://chat.hahamomo.com"  # 끝 '/' 없이. email은 보낼 때마다 푸시 서비스로 가서 쓰지 않는다
     # 카드 결제 주인. 비면 카드 알림을 돌리지 않는다(주인이 비면 내 결제가 나에게 가므로)
     card_owner_email: str | None = None
-    # 하모하모 앱 서명 인증서 SHA-256(쉼표로 여러 개). /.well-known/assetlinks.json에 넣는다
-    twa_cert_sha256: str | None = None
 
 
 settings = Settings()
